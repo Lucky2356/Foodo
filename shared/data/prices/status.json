@@ -16,9 +16,9 @@
    ],
    "period": "2026-09",
    "file": "https://rosstat.gov.ru/storage/mediabank/sred_potreb_cen_09-2026.xlsx",
-   "checked_at": "2026-11-16T11:25:18+00:00",
+   "checked_at": "2026-11-23T12:50:45+00:00",
    "ok": true,
-   "updated_at": "2026-11-16T11:25:18+00:00"
+   "updated_at": "2026-11-23T12:50:45+00:00"
   },
   "magnit": {
    "name": "Магнит, magnit.ru",
@@ -30,7 +30,7 @@
    "offers": 1992,
    "products": 67,
    "requests": 83,
-   "checked_at": "2026-11-16T11:25:24+00:00",
+   "checked_at": "2026-11-23T12:50:51+00:00",
    "ok": false,
    "updated_at": "2026-10-26T09:03:23+00:00",
    "error": "Не удалось определить магазин, цены которого показывает сайт"
@@ -41,7 +41,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://5ka.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-16T11:49:52+00:00"
+   "checked_at": "2026-11-23T13:21:54+00:00"
   },
   "perekrestok": {
    "name": "perekrestok",
@@ -49,7 +49,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://www.perekrestok.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-16T11:49:54+00:00"
+   "checked_at": "2026-11-23T13:21:54+00:00"
   },
   "lenta": {
    "name": "lenta",
@@ -57,7 +57,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Страницы товаров закрыты проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-11-16T11:49:55+00:00"
+   "checked_at": "2026-11-23T13:21:56+00:00"
   },
   "auchan": {
    "name": "auchan",
@@ -65,7 +65,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Сайт закрыт проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-11-16T11:49:57+00:00"
+   "checked_at": "2026-11-23T13:21:57+00:00"
   },
   "okey": {
    "name": "okey",
@@ -73,11 +73,11 @@
    "reachable": false,
    "detail": "HTTP 403 https://www.okeydostavka.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-16T11:50:02+00:00"
+   "checked_at": "2026-11-23T13:21:58+00:00"
   },
   "metro": {
    "name": "Metro, online.metro-cc.ru",
-   "checked_at": "2026-11-16T11:49:51+00:00",
+   "checked_at": "2026-11-23T13:21:53+00:00",
    "stores_on_site": 94,
    "uniform_online_price": true,
    "checked": [
@@ -326,12 +326,12 @@
      "products": 49
     }
    ],
-   "product_urls": 98665,
+   "product_urls": 98882,
    "products": 49,
    "observations": 2793,
    "requests": 439,
    "ok": true,
-   "updated_at": "2026-11-16T11:49:51+00:00"
+   "updated_at": "2026-11-23T13:21:53+00:00"
   },
   "dixy": {
    "name": "dixy",
@@ -339,15 +339,15 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Сайт отвечает, сбор цен ещё не реализован.",
-   "checked_at": "2026-11-16T11:50:06+00:00"
+   "checked_at": "2026-11-23T13:21:59+00:00"
   },
   "vkusvill": {
    "name": "vkusvill",
    "collected": false,
-   "reachable": false,
-   "detail": "TimeoutError: The read operation timed out (https://vkusvill.ru/robots.txt)",
+   "reachable": true,
+   "detail": "доступен",
    "reason": "Сайт доступен, но вес и единица товара не публикуются в машиночитаемом виде — без них цена за кг была бы догадкой.",
-   "checked_at": "2026-11-16T11:50:26+00:00"
+   "checked_at": "2026-11-23T13:22:00+00:00"
   },
   "monetka": {
    "name": "monetka",
@@ -355,15 +355,15 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Страницы каталога закрыты проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-11-16T11:50:27+00:00"
+   "checked_at": "2026-11-23T13:22:02+00:00"
   },
   "globus": {
    "name": "globus",
    "collected": false,
    "reachable": false,
-   "detail": "URLError: <urlopen error [Errno 104] Connection reset by peer> (https://online.globus.ru/robots.txt)",
+   "detail": "URLError: <urlopen error timed out> (https://online.globus.ru/robots.txt)",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-16T11:50:28+00:00"
+   "checked_at": "2026-11-23T13:22:22+00:00"
   },
   "spar": {
    "name": "spar",
@@ -371,7 +371,7 @@
    "reachable": false,
    "detail": "HTTP 307 https://myspar.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-16T11:50:35+00:00"
+   "checked_at": "2026-11-23T13:22:26+00:00"
   },
   "maria_ra": {
    "name": "maria_ra",
@@ -379,8 +379,8 @@
    "reachable": false,
    "detail": "HTTP 404 https://www.maria-ra.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-16T11:50:36+00:00"
+   "checked_at": "2026-11-23T13:22:28+00:00"
   }
  },
- "generated_at": "2026-11-16T11:50:36+00:00"
+ "generated_at": "2026-11-23T13:22:28+00:00"
 }
