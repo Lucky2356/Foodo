@@ -53,7 +53,7 @@ export async function buildXlsx(model: ExportModel): Promise<Blob> {
     { header: 'Время, мин', key: 'totalMin', width: 11 },
     { header: 'На какие приёмы пищи', key: 'feeds', width: 50 },
   ];
-  for (const r of model.cooking) cook.addRow({ ...r, date: isoToDate(r.date), dish: safeText(r.dish) });
+  for (const r of model.cooking) cook.addRow({ ...r, date: isoToDate(r.date), dish: safeText(r.dish), method: safeText(r.method) });
 
   for (const ws of [menu, shop, cook]) {
     ws.getRow(1).font = { bold: true };
