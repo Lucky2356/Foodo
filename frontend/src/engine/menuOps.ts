@@ -339,7 +339,7 @@ export function applyMenuOp(menu: Menu, op: MenuOp, ctx: OpContext): Menu {
 
   normaliseBatches(next);
   next.revision = menu.revision + 1;
-  const violations = menuViolations(next, snapshotCatalog(next, ctx.catalog), ctx.members);
+  const violations = menuViolations(next, snapshotCatalog(next, ctx.catalog), ctx.members, { allowRemovedMembers: true });
   if (violations.length > 0) throw new EngineError('restriction_violation', violations[0] as string, { violations });
   return next;
 }

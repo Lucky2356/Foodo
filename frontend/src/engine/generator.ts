@@ -912,8 +912,9 @@ function attemptsFor(days: number): number {
 }
 
 /** Hard-restriction check of a finished menu; returns human-readable violations (empty if valid). */
-export function menuViolations(menu: Menu, catalog: Catalog, members: Member[]): string[] {
+export function menuViolations(menu: Menu, catalog: Catalog, members: Member[], options: { allowRemovedMembers?: boolean } = {}): string[] {
   const byId = new Map(members.map((m) => [m.id, m]));
+  const knownIds = new Set(menu.member_ids);
   const batches = new Map(menu.batches.map((b) => [b.id, b]));
   const errors: string[] = [];
   for (const meal of menu.meals) {
@@ -927,6 +928,7 @@ export function menuViolations(menu: Menu, catalog: Catalog, members: Member[]):
       for (const memberId of Object.keys(item.portions)) {
         const member = byId.get(memberId);
         if (!member) {
+          if (options.allowRemovedMembers && knownIds.has(memberId)) continue;
           errors.push(`${meal.date}: порция для неизвестного участника.`);
           continue;
         }
@@ -1019,4 +1021,3 @@ function assemble(
     stats: { attempts, evaluated, score: state.score, budget_status: status },
   };
 }
-
