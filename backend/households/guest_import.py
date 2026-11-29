@@ -83,11 +83,13 @@ def preview_guest_import(h: Household, data: Any) -> JSON:
                 "default": "skip" if clash else "add",
             }
         )
+    raw_hh = data.get("household")
+    hh = raw_hh if isinstance(raw_hh, dict) else {}
     return {
         "members": members,
         "menus": menus,
         "counts": {k: len(data.get(k, [])) for k in ("pantry", "prices", "favorites", "custom_recipes", "water", "habits")},
-        "settings_will_change": bool(data.get("household", {}).get("settings")) and not h.settings,
+        "settings_will_change": bool(hh.get("settings")) and not h.settings,
     }
 
 
@@ -135,9 +137,14 @@ def apply_guest_import(h: Household, data: Any, resolution: JSON) -> JSON:
         member_map[gid] = Member.objects.create(household=h, **fields).id
         added["members"] += 1
 
-    hh = data.get("household") or {}
+    raw_hh = data.get("household")
+    hh = raw_hh if isinstance(raw_hh, dict) else {}
     if hh.get("settings") and not h.settings:
-        h.settings = validate_household_settings(hh["settings"])
+        validated = validate_household_settings(hh["settings"])
+        slot_members = validated.get("slot_members")
+        if isinstance(slot_members, dict):
+            validated["slot_members"] = {slot: list(dict.fromkeys(member_map[m] for m in ids if m in member_map)) for slot, ids in slot_members.items()}
+        h.settings = validated
         h.save(update_fields=["settings"])
 
     products = set(Product.objects.values_list("id", flat=True))

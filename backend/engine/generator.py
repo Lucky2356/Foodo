@@ -358,7 +358,7 @@ class _Planner:
         r = self.req["settings"]["repeat"]
         uses = state.uses.get(recipe_id, 0)
         if r["mode"] == "unique":
-            return uses === 0 if False else uses == 0
+            return uses == 0
         if uses >= r["max_uses"]:
             return False
         last = state.last_day.get(recipe_id)
@@ -403,6 +403,493 @@ class _Planner:
         return gain
 
     def score(
-        self, state: _State, recipe_id: str, people: list[JSON], day: number_or_int := 0, slot: str = "", container: bool = False, cost_weight: float = 0, budget_per_meal: float = 0
+        self, state: _State, recipe_id: str, people: list[JSON], day: number_or_int if False else int, slot: str, container: bool, cost_weight: float, budget_per_meal: float
     ) -> float:
-        return 0.0
+        recipe = self.catalog.recipes[recipe_id]
+        s = self.req["settings"]
+        score: float = 0
+        rules = self.catalog.reference["diet_rules"].get(s["diet_mode"]) or {}
+        diet_bonus: float = 0
+        for tag in recipe["diet_tags"]:
+            w = rules.get(tag)
+            if w is not None:
+                diet_bonus += w
+        # Penalties count in full; the bonus is capped (twin of generator.ts).
+        score += min(diet_bonus, SCORE["dietBonusCap"])
+        for m in people:
+            if recipe_id in m["preferences"]["liked_recipes"]:
+                score += SCORE["liked"]
+            if recipe_has_disliked_product(this_cat := self.catalog, recipe, m):
+                score += SCORE["disliked"]
+            if recipe_has_liked_product(this_cat, recipe, m):
+                score += SCORE["likedProduct"]
+            if recipe.get("kid_friendly") is True and m.get("age") is not None and m["age"] < 12:
+                score += SCORE["kidFriendly"]
+        cuisines = s.get("cuisines") or []
+        if cuisines and recipe.get("cuisine") and recipe["cuisine"] in cuisines:
+            score += SCORE["cuisine"]
+        score += (self.slot_ref(slot).get("category_bonus") or {}).get(recipe["category"], 0)
+        if recipe["category"] in state.categories_by_day.get(day, set()):
+            score += SCORE["sameCategorySameDay"]
+        for main in self.main_products.get(recipe_id, []):
+            if main in state.primary_by_day.get(day, set()) or main in state.primary_by_day.get(day - 1, set()):
+                score += SCORE["samePrimaryRecent"]
+            # Per earlier day of the period with the same main product (twin of generator.ts).
+            used = sum(1 for products in state.primary_by_day.values() if main in products)
+            score -= SCORE["primaryWeekUse"] * used
+        score += SCORE["repeatUse"] * state.uses.get(recipe_id, 0)
+        if recipe_id in self.previous:
+            score += SCORE["previousMenu"]
+        shared = 0
+        fresh = 0
+        for pid in self.recipe_products.get(recipe_id, []):
+            if pid in state.products:
+                shared += 1
+            else:
+                fresh += 1
+        score += min(shared * SCORE["sharedIngredient"], SCORE["sharedIngredientCap"])
+        score -= min(fresh * SCORE["newProduct"], SCORE["newProductCap"])
+        method = self.kitchen(recipe_id, slot, container, self.is_weekend(day))["method"]
+        if method is not None:
+            score -= method["total_min"] / 120 * SCORE["timePer120Min"]
+        portions: dict[str, float] = {}
+        total: float = 0
+        for m in people:
+            f = self.portion(m, recipe_id, slot)
+            portions[m["id"]] = f
+            total += f
+        if cost_weight > 0 and budget_per_meal > 0:
+            score -= cost_weight * self.estimate_cost(recipe_id, total) / budget_per_meal
+        score -= self.energy_penalty(recipe_id, slot, portions, people)
+        if s["vitamins"]["enabled"]:
+            score += SCORE["vitamins"] * self.vitamin_gain(state, recipe_id, portions, people) / len(people)
+        return score
+
+    def pick_best(
+        self,
+        state: _State,
+        candidates: list[str],
+        people: list[JSON],
+        day: int,
+        slot: str,
+        container: bool,
+        rng: Rng,
+        cost_weight: float,
+        budget_per_meal: float,
+    ) -> tuple[str, float] | None:
+        best: str | None = None
+        best_score = -math.inf
+        for rid in candidates:
+            self.evaluated += 1
+            if self.evaluated > SCORE["maxEvaluations"]:
+                throw_msg = "Превышен лимит перебора. Сократите период или число участников."
+                raise EngineError("search_limit", throw_msg)
+            value = self.score(state, rid, people, day, slot, container, cost_weight, budget_per_meal) + SCORE["jitter"] * rng.next()
+            if value > best_score:
+                best_score = value
+                best = rid
+        return None if best is None else (best, best_score)
+
+    def candidates_for(self, state: _State, people: list[JSON], day: int, slot: str, container: bool) -> list[str]:
+        out: list[str] = []
+        for rid in self.recipes:
+            if self.kitchen(rid, slot, container, self.is_weekend(day))["method"] is None:
+                continue
+            if not all(self.safe(rid, m) for m in people):
+                continue
+            if not self.repeat_allowed(state, rid, day):
+                continue
+            out.append(rid)
+        return out
+
+    def explain_empty(self, state: _State, people: list[JSON], day: int, slot: str, container: bool) -> tuple[str, str]:
+        counts: dict[str, int] = {}
+        repeat_only = 0
+        for rid in self.recipes:
+            check = self.kitchen(rid, slot, container, self.is_weekend(day))
+            if check["reasons"]:
+                for r in check["reasons"]:
+                    counts[r] = counts.get(r, 0) + 1
+                continue
+            blocked = [m for m in people if not self.safe(rid, m)]
+            if blocked:
+                recipe = self.catalog.recipes[rid]
+                for m in blocked:
+                    too_spicy = recipe_spice(recipe) > spice_tolerance(m)
+                    key = f"{'spicy' if too_spicy else 'restriction'}:{m['name']}"
+                    counts[key] = counts.get(key, 0) + 1
+                continue
+            if not self.repeat_allowed(state, rid, day):
+                counts["repeat"] = counts.get("repeat", 0) + 1
+                repeat_only += 1
+        parts: list[str] = []
+        for key in sorted(counts.keys()):
+            n = counts[key]
+            if key.startswith("restriction:"):
+                parts.append(f"{n} — запреты участника «{key[12:]}»")
+            elif key.startswith("spicy:"):
+                parts.append(f"{n} — острее, чем допускает участник «{key[6:]}»")
+            else:
+                parts.append(f"{n} — {REASON_MESSAGES.get(key, key)}")
+        slot_name = self.slot_ref(slot)["name"]
+        # A recipe can fail several checks, so the counts may add up to more than the catalogue size.
+        message = (
+            f"На {slot_name.lower()} не нашлось подходящего блюда. Причины отсева среди {len(self.recipes)} рецептов "
+            f"(у рецепта их может быть несколько): {'; '.join(parts)}."
+        )
+        return ("repeat_exhausted" if repeat_only > 0 else "no_candidates", message)
+
+    def new_batch(self, state: _State, recipe_id: str, method_id: str, date: str, slot: str) -> JSON:
+        state.batch_seq += 1
+        recipe = self.catalog.recipes[recipe_id]
+        batch = {
+            "id": f"b{state.batch_seq}",
+            "recipe_id": recipe_id,
+            "recipe_version": recipe["version"],
+            "method_id": method_id,
+            "cook_date": date,
+            "slot": slot,
+            "portions": 0,
+        }
+        state.batches.append(batch)
+        return batch
+
+    def add_item(
+        self, state: _State, meal: JSON, batch: JSON, people: list[JSON], day: int, pinned: bool, count_use: bool, fixed_portions: dict[str, float] | None
+    ) -> JSON:
+        state.item_seq += 1
+        portions: dict[str, float] = {}
+        for m in people:
+            fixed = fixed_portions.get(m["id"]) if fixed_portions is not None else None
+            f = fixed if fixed is not None else self.portion(m, batch["recipe_id"], meal["slot"])
+            portions[m["id"]] = f
+            batch["portions"] += f
+            have = state.vit_have[m["id"]]
+            serving = self.per_serving(batch["recipe_id"])
+            for vit in VITAMIN_IDS:
+                amount = serving[vit]
+                if amount["complete"]:
+                    have[vit] = have.get(vit, 0) + amount["value"] * f
+        item = {"id": f"i{state.item_seq}", "batch_id": batch["id"], "portions": portions, "pinned": pinned, "alternative_for": None}
+        meal["items"].append(item)
+        recipe = self.catalog.recipes[batch["recipe_id"]]
+        if count_use:
+            state.uses[recipe["id"]] = state.uses.get(recipe["id"], 0) + 1
+            for pid in self.recipe_products.get(recipe["id"], []):
+                state.products.add(pid)
+        state.last_day[recipe["id"]] = day
+        state.categories_by_day.setdefault(day, set()).add(recipe["category"])
+        _note_primary(state, day, self.main_products.get(recipe["id"], []))
+        return item
+
+    def batch_until(self, day: int) -> int:
+        r = self.req["settings"]["repeat"]
+        until = min(day + r["batch_days"] - 1, self.req["days"] - 1)
+        if r["cook_days"]:
+            for d in range(day + 1, until + 1):
+                if iso_weekday(self.dates[d]) in r["cook_days"]:
+                    until = d - 1
+                    break
+        return until
+
+    def empty_state(self) -> _State:
+        return _State(self.req["members"])
+
+    def build(self, rng: Rng, cost_weight: float) -> _State:
+        req = self.req
+        s = req["settings"]
+        state = self.empty_state()
+        limit = s["budget"]["limit_kop"]
+        budget_per_meal = limit / (req["days"] * len(req["slots"])) if limit is not None else 0
+        pins: dict[str, list[JSON]] = {}
+        for pin in req.get("pins") or []:
+            pins.setdefault(f"{pin['date']}|{pin['slot']}", []).append(pin)
+        pinned_uses: dict[str, int] = {}
+        repeat = s["repeat"]
+
+        for day in range(req["days"]):
+            date = self.dates[day]
+            weekday = iso_weekday(date)
+            for slot in req["slots"]:
+                meal: JSON = {"date": date, "slot": slot, "items": []}
+                people = self.participants(slot)
+                container = slot == "lunch" and weekday in s["container_days"]
+
+                for pin in pins.get(f"{date}|{slot}", []):
+                    recipe = self.catalog.recipes.get(pin["recipe_id"])
+                    method = find_method(recipe, pin["method_id"]) if recipe is not None else None
+                    pin_people = [m for m in people if m["id"] in pin["portions"]]
+                    unsafe = [m for m in pin_people if not self.safe(recipe["id"], m)] if recipe is not None else pin_people
+                    if recipe is None or method is None or unsafe or not pin_people:
+                        if recipe is None:
+                            why = "рецепт удалён"
+                        elif method is None:
+                            why = "способ приготовления недоступен"
+                        elif unsafe:
+                            why = "оно нарушает запреты участника «" + "», «".join(m["name"] for m in unsafe) + "»"
+                        else:
+                            why = "участники не входят в этот приём пищи"
+                        state.conflicts.append(
+                            {
+                                "code": "pin_invalid",
+                                "message": f"Закреплённое блюдо на {date} ({self.slot_ref(slot)['name']}) нельзя сохранить: {why}.",
+                                "suggestion": "Снимите закрепление или замените блюдо вручную.",
+                            }
+                        )
+                        continue
+                    used = pinned_uses.get(recipe["id"], 0)
+                    pinned_uses[recipe["id"]] = used + 1
+                    if repeat["mode"] == "unique" and used > 0:
+                        state.conflicts.append(
+                            {
+                                "code": "pins_repeat",
+                                "message": f"Блюдо «{recipe['name']}» закреплено несколько раз, а выбран режим «Разные блюда каждый день».",
+                                "suggestion": "Снимите одно из закреплений или включите режим «Повторы разрешены».",
+                            }
+                        )
+                    batch = self.new_batch(state, recipe["id"], method["id"], date, slot)
+                    this_meal = meal
+                    self.add_item(state, this_meal, batch, pin_people, day, True, True, pin["portions"])
+                    people = [m for m in people if m["id"] not in pin["portions"]]
+
+                if people and repeat["mode"] == "batch" and slot in repeat["batch_slots"]:
+                    active = state.active_batch.get(slot)
+                    same_group = active is not None and ",".join(active["member_ids"]) == ",".join(m["id"] for m in people)
+                    if (
+                        active is not None
+                        and day <= active["until_day"]
+                        and same_group
+                        and not (container and not self.catalog.recipes[active["batch"]["recipe_id"]]["container_ok"])
+                    ):
+                        self.add_item(state, meal, active["batch"], people, day, False, False, None)
+                        people = []
+
+                if people:
+                    candidates = self.candidates_for(state, people, day, slot, container)
+                    best = self.pick_best(state, candidates, people, day, slot, container, rng, cost_weight, budget_per_meal)
+                    if best is not None:
+                        method = self.kitchen(best[0], slot, container, self.is_weekend(day))["method"]
+                        batch = self.new_batch(state, best[0], method["id"] if method else "", date, slot)
+                        self.add_item(state, meal, batch, people, day, False, True, None)
+                        state.score += best[1]
+                        if repeat["mode"] == "batch" and slot in repeat["batch_slots"]:
+                            state.active_batch[slot] = {"batch": batch, "until_day": self.batch_until(day), "member_ids": [m["id"] for m in people]}
+                    elif len(people) > 1:
+                        split: list[str] = []
+                        for m in people:
+                            own = self.candidates_for(state, [m], day, slot, container)
+                            pick = self.pick_best(state, own, [m], day, slot, container, rng, cost_weight, budget_per_meal)
+                            if pick is not None:
+                                method = self.kitchen(pick[0], slot, container, self.is_weekend(day))["method"]
+                                batch = self.new_batch(state, pick[0], method["id"] if method else "", date, slot)
+                                self.add_item(state, meal, batch, [m], day, False, True, None)
+                                state.score += pick[1]
+                                split.append(m["name"])
+                            else:
+                                code, message = self.explain_empty(state, [m], day, slot, container)
+                                state.unfilled.append({"date": date, "slot": slot, "member_ids": [m["id"]], "code": code, "message": message})
+                        if split:
+                            state.warnings.append(
+                                f"{date}, {self.slot_ref(slot)['name']}: общего блюда для всех нет, подобраны отдельные блюда ({', '.join(split)})."
+                            )
+                    else:
+                        code, message = self.explain_empty(state, people, day, slot, container)
+                        state.unfilled.append({"date": date, "slot": slot, "member_ids": [m["id"] for m in people], "code": code, "message": message})
+                state.meals.append(meal)
+
+        if any(u["code"] == "repeat_exhausted" for u in state.unfilled):
+            unique = repeat["mode"] == "unique"
+            state.conflicts.append(
+                {
+                    "code": "unique_mode_catalog_too_small" if unique else "repeat_limit_too_strict",
+                    "message": "Подходящих рецептов не хватает, чтобы не повторять блюда весь период."
+                    if unique
+                    else "Ограничения на повторы не позволяют заполнить все приёмы пищи.",
+                    "suggestion": "Выберите «Повторы разрешены», сократите период или ослабьте мягкие условия (время, технику, уровень)."
+                    if unique
+                    else "Увеличьте допустимое число повторов или уменьшите интервал между ними.",
+                }
+            )
+        if repeat["mode"] == "batch":
+            batches = {b["id"]: b for b in state.batches}
+            if any(batches[i["batch_id"]]["cook_date"] != m["date"] for m in state.meals for i in m["items"]):
+                state.warnings.append(
+                    "Блюда из партии едят в другие дни: сроки хранения рецептов не проверены, ориентируйтесь на собственные правила хранения."
+                )
+        return state
+
+
+def rank_candidates(req: JSON, catalog: Catalog, menu: JSON, date: str, slot: str, people: list[JSON], exclude_item_id: str | None) -> list[JSON]:
+    planner = _Planner(req, catalog)
+    state = planner.empty_state()
+    if date not in planner.dates:
+        raise EngineError("meal_not_found", "Дата вне периода меню.")
+    day = planner.dates.index(date)
+    batches = {b["id"]: b for b in menu["batches"]}
+    counted: set[str] = set()
+    for meal in menu["meals"]:
+        d = planner.dates.index(meal["date"]) if meal["date"] in planner.dates else -1
+        for item in meal["items"]:
+            if item["id"] == exclude_item_id:
+                continue
+            batch = batches.get(item["batch_id"])
+            if batch is None or batch["recipe_id"] not in catalog.recipes:
+                continue
+            rid = batch["recipe_id"]
+            if batch["id"] not in counted:
+                counted.add(batch["id"])
+                state.uses[rid] = state.uses.get(rid, 0) + 1
+                for pid in planner.recipe_products.get(rid, []):
+                    state.products.add(pid)
+            last = state.last_day.get(rid)
+            if last is None or d > last:
+                state.last_day[rid] = d
+            state.categories_by_day.setdefault(d, set()).add(catalog.recipes[rid]["category"])
+            _note_primary(state, d, planner.main_products.get(rid, []))
+            serving = planner.per_serving(rid)
+            for member_id in sorted(item["portions"].keys()):
+                have = state.vit_have.get(member_id)
+                if have is None:
+                    continue
+                for vit in VITAMIN_IDS:
+                    amount = serving[vit]
+                    if amount["complete"]:
+                        have[vit] = have.get(vit, 0) + amount["value"] * item["portions"][member_id]
+    people_ids = {p["id"] for p in people}
+    participants = [m for m in req["members"] if m["id"] in people_ids]
+    weekday = iso_weekday(date)
+    container = slot == "lunch" and weekday in req["settings"]["container_days"]
+    limit = req["settings"]["budget"]["limit_kop"]
+    budget_per_meal = limit / (req["days"] * len(req["slots"])) if limit is not None else 0
+    ranked: list[JSON] = []
+    for rid in planner.candidates_for(state, participants, day, slot, container):
+        method = planner.kitchen(rid, slot, container, planner.is_weekend(day))["method"]
+        if method is None:
+            continue
+        ranked.append(
+            {
+                "recipe_id": rid,
+                "method_id": method["id"],
+                "score": planner.score(state, rid, participants, day, slot, container, 0.75 if limit is not None else 0, budget_per_meal),
+            }
+        )
+    ranked.sort(key=lambda c: (-c["score"], c["recipe_id"]))
+    return ranked
+
+
+def member_portions(req: JSON, catalog: Catalog, people: list[JSON], recipe_id: str, slot: str) -> dict[str, float]:
+    """Portions of a dish chosen by hand or as a replacement; twin of memberPortions in generator.ts."""
+    planner = _Planner(req, catalog)
+    return {m["id"]: planner.portion(m, recipe_id, slot) for m in people}
+
+
+def _attempts_for(days: int) -> int:
+    if days <= 7:
+        return 6
+    if days <= 14:
+        return 4
+    return 3
+
+
+def menu_violations(menu: JSON, catalog: Catalog, members: list[JSON], *, allow_removed_members: bool = False) -> list[str]:
+    by_id = {m["id"]: m for m in members}
+    known_ids = set(menu["member_ids"])
+    batches = {b["id"]: b for b in menu["batches"]}
+    errors: list[str] = []
+    for meal in menu["meals"]:
+        for item in meal["items"]:
+            batch = batches.get(item["batch_id"])
+            recipe = catalog.recipes.get(batch["recipe_id"]) if batch else None
+            if batch is None or recipe is None:
+                errors.append(f"{meal['date']}: блюдо ссылается на неизвестный рецепт.")
+                continue
+            for member_id in item["portions"]:
+                member = by_id.get(member_id)
+                if member is None:
+                    if allow_removed_members and member_id in known_ids:
+                        continue
+                    errors.append(f"{meal['date']}: порция для неизвестного участника.")
+                    continue
+                if recipe_violations(catalog, recipe, effective_restrictions(catalog, member)):
+                    errors.append(f"{meal['date']}: «{recipe['name']}» нарушает запреты участника «{member['name']}».")
+                elif recipe_spice(recipe) > spice_tolerance(member):
+                    errors.append(f"{meal['date']}: «{recipe['name']}» острее, чем допускает участник «{member['name']}».")
+    for batch in menu["batches"]:
+        eaten: float = 0
+        for meal in menu["meals"]:
+            for item in meal["items"]:
+                if item["batch_id"] == batch["id"]:
+                    for v in item["portions"].values():
+                        eaten += v
+        if eaten > batch["portions"] + 1e-9:
+            errors.append(f"Сумма порций превышает объём партии {batch['id']}.")
+    return errors
+
+
+def _assemble(req: JSON, catalog: Catalog, state: _State, evaluated: int, attempts: int, status: str) -> JSON:
+    snapshot: JSON = {"recipes": {}, "products": {}}
+    for b in state.batches:
+        add_to_snapshot(snapshot, catalog, b["recipe_id"])
+    return {
+        "format": "foodo-menu",
+        "format_version": 1,
+        "start_date": req["start_date"],
+        "days": req["days"],
+        "seed": req["seed"],
+        "revision": 1,
+        "slots": list(req["slots"]),
+        "member_ids": [m["id"] for m in req["members"]],
+        "settings": copy.deepcopy(req["settings"]),
+        "batches": [dict(b) for b in state.batches],
+        "meals": [{**m, "items": [{**i, "portions": dict(i["portions"])} for i in m["items"]]} for m in state.meals],
+        "unfilled": list(state.unfilled),
+        "conflicts": list(state.conflicts),
+        "warnings": list(state.warnings),
+        "snapshot": snapshot,
+        "stats": {"attempts": attempts, "evaluated": evaluated, "score": state.score, "budget_status": status},
+    }
+
+
+def generate_menu(req: JSON, catalog: Catalog) -> JSON:
+    validate_plan_request(req, catalog)
+    planner = _Planner(req, catalog)
+    rng = Rng(req["seed"])
+    attempts = _attempts_for(req["days"])
+    budget = req["settings"]["budget"]["limit_kop"] is not None
+    best: tuple[_State, float, str] | None = None
+    for a in range(attempts):
+        cost_weight = a * 0.75 if budget else 0
+        state = planner.build(rng, cost_weight)
+        status = "none"
+        if budget:
+            draft = _assemble(req, catalog, state, planner.evaluated, a + 1, "none")
+            status = compute_shopping(draft, catalog, req.get("pantry") or [], req.get("prices"), empty_shopping_state())["budget"]["status"]
+        objective = state.score - SCORE["unfilledPenalty"] * len(state.unfilled) - (SCORE["budgetExceededPenalty"] if status == "exceeded" else 0)
+        if best is None or objective > best[1]:
+            best = (state, objective, status)
+    assert best is not None
+    chosen_state, _, chosen_status = best
+    menu = _assemble(req, catalog, chosen_state, planner.evaluated, attempts, chosen_status)
+    if chosen_status == "exceeded":
+        menu["conflicts"].append(
+            {
+                "code": "budget_exceeded",
+                "message": "В пределах текущего поиска и известных цен не найдено меню, укладывающееся в бюджет.",
+                "suggestion": "Увеличьте лимит, добавьте остатки дома, разрешите повторы или выберите более простые блюда.",
+            }
+        )
+    violations = menu_violations(menu, catalog, req["members"])
+    if violations:
+        raise EngineError("internal_violation", "Внутренняя ошибка: меню нарушает ограничения.", {"violations": violations})
+    diagnostics: JSON = {}
+    for slot in req["slots"]:
+        excluded: dict[str, int] = {}
+        kitchen_ok = 0
+        for rid in planner.recipes:
+            check = planner.kitchen(rid, slot, False)
+            if not check["reasons"]:
+                kitchen_ok += 1
+            for r in check["reasons"]:
+                excluded[r] = excluded.get(r, 0) + 1
+        diagnostics[slot] = {"total": len(planner.recipes), "kitchen_ok": kitchen_ok, "excluded": excluded}
+    return {"menu": menu, "diagnostics": diagnostics}

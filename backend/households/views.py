@@ -123,7 +123,12 @@ class MemberDetailView(APIView):
 
     def delete(self, request: Request, hid: str, mid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        get_object_or_404(Member, pk=mid, household=h).delete()
+        with transaction.atomic():
+            get_object_or_404(Member, pk=mid, household=h).delete()
+            if isinstance(h.settings, dict) and isinstance(h.settings.get("slot_members"), dict):
+                slot_members = {k: [x for x in v if x != mid] if isinstance(v, list) else v for k, v in h.settings["slot_members"].items()}
+                h.settings = {**h.settings, "slot_members": slot_members}
+                h.save(update_fields=["settings"])
         return Response(status=204)
 
 
