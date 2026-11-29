@@ -5,10 +5,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .basics import is_iso_date
+from .basics import is_iso_date, iso_weekday
 from .catalog import Catalog, add_to_snapshot, find_method, recipe_skill_rank, select_method, skill_allows, snapshot_catalog
 from .errors import EngineError
-from .generator import generate_menu, member_portions, menu_violations, rank_candidates
+from .generator import generate_menu, is_main_course, member_portions, menu_violations, rank_candidates
 from .restrictions import effective_restrictions, recipe_spice, recipe_violations, spice_tolerance
 
 JSON = dict[str, Any]
@@ -137,12 +137,41 @@ def _check_move_date(menu: JSON, item: JSON, date: str) -> None:
         raise EngineError("move_before_cook", "Нельзя перенести блюдо из партии на день раньше её приготовления.")
 
 
-def _retarget_single_use_batch(menu: JSON, item: JSON, meal: JSON) -> None:
-    batch = _batch_of(menu, item)
-    uses = len([1 for _, i in _all_items(menu) if i["batch_id"] == batch["id"]])
-    if uses == 1:
-        batch["cook_date"] = meal["date"]
-        batch["slot"] = meal["slot"]
+def _check_move_target(menu: JSON, catalog: Catalog, items: list[JSON], target: JSON, slot_changed: bool) -> None:
+    if not items:
+        return
+    container = target["slot"] == "lunch" and iso_weekday(target["date"]) in menu["settings"]["container_days"]
+    slot_ref = next((s for s in catalog.reference["meal_slots"] if s["id"] == target["slot"]), None)
+    needs_main = slot_changed and bool(slot_ref and slot_ref.get("main_course"))
+    has_main = False
+    for item in items:
+        batch = _batch_of(menu, item)
+        recipe = catalog.recipes.get(batch["recipe_id"])
+        if recipe is None:
+            continue
+        if slot_changed and target["slot"] not in recipe["meal_types"]:
+            name = slot_ref["name"].lower() if slot_ref else target["slot"]
+            raise EngineError("wrong_meal_type", f"«{recipe['name']}» не подходит на {name}.")
+        if container and not recipe["container_ok"]:
+            raise EngineError("container_not_ok", f"«{recipe['name']}» не подходит для обеда в контейнере.")
+        if needs_main and not item.get("alternative_for") and is_main_course(catalog, recipe, target["slot"]):
+            has_main = True
+    if needs_main and not has_main and any(not i.get("alternative_for") for i in items):
+        name = slot_ref["name"].lower() if slot_ref else target["slot"]
+        raise EngineError("wrong_meal_type", f"На {name} нужно основное или достаточно сытное блюдо.")
+
+
+def _retarget_moved_batches(menu: JSON, batch_ids: set[str]) -> None:
+    slot_index = {s: idx for idx, s in enumerate(menu["slots"])}
+    for batch_id in batch_ids:
+        batch = next((b for b in menu["batches"] if b["id"] == batch_id), None)
+        if batch is None:
+            continue
+        meals = [m for m, i in _all_items(menu) if i["batch_id"] == batch_id]
+        if meals:
+            earliest = min(meals, key=lambda m: (m["date"], slot_index.get(m["slot"], 99)))
+            batch["cook_date"] = earliest["date"]
+            batch["slot"] = earliest["slot"]
 
 
 def _pinned_recipes(menu: JSON) -> dict[str, JSON]:
@@ -241,12 +270,13 @@ def apply_menu_op(menu: JSON, op: JSON, ctx: JSON) -> JSON:
             _check_move_date(nxt, item, dst["date"])
         for item in back:
             _check_move_date(nxt, item, src["date"])
+        snap = snapshot_catalog(nxt, catalog)
+        slot_changed = src["slot"] != dst["slot"]
+        _check_move_target(nxt, snap, moving, dst, slot_changed)
+        _check_move_target(nxt, snap, back, src, slot_changed)
         src["items"] = back
         dst["items"] = moving
-        for item in moving:
-            _retarget_single_use_batch(nxt, item, dst)
-        for item in back:
-            _retarget_single_use_batch(nxt, item, src)
+        _retarget_moved_batches(nxt, {i["batch_id"] for i in moving + back})
         # The explanations of an empty meal travel with it: the meals swap places.
         swapped = []
         for u in nxt["unfilled"]:
@@ -257,7 +287,7 @@ def apply_menu_op(menu: JSON, op: JSON, ctx: JSON) -> JSON:
             swapped.append(u)
         nxt["unfilled"] = swapped
         # A calorie target depends on the meal: portions moved to another meal are recomputed.
-        if src["slot"] != dst["slot"]:
+        if slot_changed:
             for target_meal, items in ((dst, moving), (src, back)):
                 for item in items:
                     batch = _batch_of(nxt, item)
@@ -361,6 +391,7 @@ def apply_menu_op(menu: JSON, op: JSON, ctx: JSON) -> JSON:
                     "recipe_id": batch["recipe_id"],
                     "method_id": batch["method_id"],
                     "portions": portions,
+                    "batch_key": batch["id"],
                 }
             )
         req["pins"] = pins

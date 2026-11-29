@@ -1,6 +1,6 @@
 import { addDays, clamp, compareStr, isIsoDate, isoWeekday, Rng } from './basics';
-import { addToSnapshot, findMethod, recipeIds } from './catalog';
-import { NutritionCache } from './nutrition';
+import { addToSnapshot, findMethod, recipeIds, recipeSkillRank, selectMethod, skillAllows } from './catalog';
+import { NutritionCache, recipeNutrition } from './nutrition';
 import type { NutrientTable } from './nutrition';
 import {
   effectiveRestrictions,
@@ -86,7 +86,6 @@ export const DEFAULT_SETTINGS: PlanRequest['settings'] = {
   diet_mode: 'regular',
   equipment: ['stove', 'oven', 'microwave'],
   max_total_min: null,
-  max_total_min_weekend: null,
   cuisines: [],
   repeat: { mode: 'unique', max_uses: 2, min_gap_days: 2, cook_days: [], batch_days: 2, batch_slots: ['lunch', 'dinner'] },
   container_days: [],
@@ -96,6 +95,24 @@ export const DEFAULT_SETTINGS: PlanRequest['settings'] = {
   portion_min: 0.5,
   portion_max: 2,
 };
+
+/**
+ * Lunch and dinner are built around a main course: a soup or a main dish, or another dish that is
+ * hearty enough on its own (a Caesar salad with chicken, not a radish salad). A partial nutrient
+ * total is a lower bound, so reaching the threshold with it still proves the dish is hearty.
+ */
+export function isMainCourse(
+  catalog: Catalog,
+  recipe: Recipe,
+  slot: string,
+  perServing: () => NutrientTable = () => recipeNutrition(catalog, recipe, 1).perServing,
+): boolean {
+  const rule = catalog.reference.meal_slots.find((s) => s.id === slot)?.main_course;
+  if (!rule) return true;
+  if (rule.categories.includes(recipe.category)) return true;
+  const serving = perServing();
+  return serving.kcal.value >= rule.hearty_kcal && serving.protein.value >= rule.hearty_protein;
+}
 
 export interface SlotDiagnostics {
   total: number;
@@ -297,18 +314,8 @@ class Planner {
     return check;
   }
 
-  /**
-   * Lunch and dinner are built around a main course: a soup or a main dish, or another dish that is
-   * hearty enough on its own (a Caesar salad with chicken, not a radish salad). A partial nutrient
-   * total is a lower bound, so reaching the threshold with it still proves the dish is hearty.
-   */
   mainCourse(recipeId: string, slot: string): boolean {
-    const rule = this.slotRef(slot).main_course;
-    if (!rule) return true;
-    const recipe = this.catalog.recipes[recipeId] as Recipe;
-    if (rule.categories.includes(recipe.category)) return true;
-    const serving = this.perServing(recipeId);
-    return serving.kcal.value >= rule.hearty_kcal && serving.protein.value >= rule.hearty_protein;
+    return isMainCourse(this.catalog, this.catalog.recipes[recipeId] as Recipe, slot, () => this.perServing(recipeId));
   }
 
   safe(recipeId: string, member: Member): boolean {
@@ -658,6 +665,7 @@ class Planner {
       pins.set(key, list);
     }
     const pinnedRecipeUses = new Map<string, number>();
+    const pinnedBatches = new Map<string, MenuBatch>();
 
     for (let day = 0; day < req.days; day += 1) {
       const date = this.dates[day] as string;
@@ -669,28 +677,52 @@ class Planner {
 
         for (const pin of pins.get(`${date}|${slot}`) ?? []) {
           const recipe = this.catalog.recipes[pin.recipe_id];
-          const method = recipe ? findMethod(recipe, pin.method_id) : null;
+          const savedMethod = recipe ? findMethod(recipe, pin.method_id) : null;
+          const savedOk = savedMethod && savedMethod.equipment.every((e) => s.equipment.includes(e));
+          const method = recipe ? (savedOk ? savedMethod : selectMethod(recipe, s.equipment)) : null;
+          const skillOk = recipe ? skillAllows(s.skill, recipeSkillRank(this.catalog.reference, recipe)) : false;
+          const mealOk = recipe ? recipe.meal_types.includes(slot) : false;
+          const containerOk = recipe ? !(container && !recipe.container_ok) : false;
           const pinPeople = people.filter((p) => pin.portions[p.member.id] !== undefined);
           const unsafe = recipe ? pinPeople.filter((p) => !this.safe(recipe.id, p.member)) : pinPeople;
-          if (!recipe || !method || unsafe.length > 0 || pinPeople.length === 0) {
+          if (!recipe || !method || !skillOk || !mealOk || !containerOk || unsafe.length > 0 || pinPeople.length === 0) {
+            const why = !recipe
+              ? 'рецепт удалён'
+              : !method
+                ? 'способ приготовления или техника недоступны'
+                : !skillOk
+                  ? 'требует более высокого уровня готовки'
+                  : !mealOk
+                    ? 'не подходит для этого приёма пищи'
+                    : !containerOk
+                      ? 'не подходит для обеда в контейнере'
+                      : unsafe.length > 0
+                        ? `оно нарушает запреты участника «${unsafe.map((p) => p.member.name).join('», «')}»`
+                        : 'участники не входят в этот приём пищи';
             state.conflicts.push({
               code: 'pin_invalid',
-              message: `Закреплённое блюдо на ${date} (${this.slotRef(slot).name}) нельзя сохранить: ${!recipe ? 'рецепт удалён' : !method ? 'способ приготовления недоступен' : unsafe.length > 0 ? `оно нарушает запреты участника «${unsafe.map((p) => p.member.name).join('», «')}»` : 'участники не входят в этот приём пищи'}.`,
+              message: `Закреплённое блюдо на ${date} (${this.slotRef(slot).name}) нельзя сохранить: ${why}.`,
               suggestion: 'Снимите закрепление или замените блюдо вручную.',
             });
             continue;
           }
-          const used = pinnedRecipeUses.get(recipe.id) ?? 0;
-          pinnedRecipeUses.set(recipe.id, used + 1);
-          if (s.repeat.mode === 'unique' && used > 0) {
-            state.conflicts.push({
-              code: 'pins_repeat',
-              message: `Блюдо «${recipe.name}» закреплено несколько раз, а выбран режим «Разные блюда каждый день».`,
-              suggestion: 'Снимите одно из закреплений или включите режим «Повторы разрешены».',
-            });
+          const sharedBatch = pin.batch_key ? pinnedBatches.get(pin.batch_key) : undefined;
+          if (sharedBatch && sharedBatch.recipe_id === recipe.id) {
+            this.addItem(state, meal, sharedBatch, pinPeople, day, true, false, pin.portions);
+          } else {
+            const used = pinnedRecipeUses.get(recipe.id) ?? 0;
+            pinnedRecipeUses.set(recipe.id, used + 1);
+            if (s.repeat.mode === 'unique' && used > 0) {
+              state.conflicts.push({
+                code: 'pins_repeat',
+                message: `Блюдо «${recipe.name}» закреплено несколько раз, а выбран режим «Разные блюда каждый день».`,
+                suggestion: 'Снимите одно из закреплений или включите режим «Повторы разрешены».',
+              });
+            }
+            const batch = this.newBatch(state, recipe.id, method.id, date, slot);
+            if (pin.batch_key) pinnedBatches.set(pin.batch_key, batch);
+            this.addItem(state, meal, batch, pinPeople, day, true, true, pin.portions);
           }
-          const batch = this.newBatch(state, recipe.id, method.id, date, slot);
-          this.addItem(state, meal, batch, pinPeople, day, true, true, pin.portions);
           people = people.filter((p) => pin.portions[p.member.id] === undefined);
         }
 

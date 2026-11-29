@@ -1,6 +1,6 @@
-import { compareStr, isIsoDate } from './basics';
+import { compareStr, isIsoDate, isoWeekday } from './basics';
 import { addToSnapshot, findMethod, selectMethod, recipeSkillRank, skillAllows, snapshotCatalog } from './catalog';
-import { generateMenu, memberPortions, menuViolations, rankCandidates } from './generator';
+import { generateMenu, isMainCourse, memberPortions, menuViolations, rankCandidates } from './generator';
 import { effectiveRestrictions, recipeSpice, recipeViolations, spiceTolerance } from './restrictions';
 import { EngineError } from './types';
 import type { Catalog, Member, Menu, MenuBatch, MenuItem, MenuMeal, PlanRequest, PlanSettings, PriceProfile, PantryItem } from './types';
@@ -225,10 +225,12 @@ export function applyMenuOp(menu: Menu, op: MenuOp, ctx: OpContext): Menu {
       const back = [...to.items];
       for (const item of moving) checkMoveDate(next, item, to.date);
       for (const item of back) checkMoveDate(next, item, from.date);
+      const snap = snapshotCatalog(next, ctx.catalog);
+      checkMoveTarget(next, snap, moving, to, from.slot !== to.slot);
+      checkMoveTarget(next, snap, back, from, from.slot !== to.slot);
       from.items = back;
       to.items = moving;
-      for (const item of moving) retargetSingleUseBatch(next, item, to);
-      for (const item of back) retargetSingleUseBatch(next, item, from);
+      retargetMovedBatches(next, new Set([...moving, ...back].map((i) => i.batch_id)));
       // The explanations of an empty meal travel with it: the meals swap places.
       next.unfilled = next.unfilled.map((u) => {
         if (u.date === from.date && u.slot === from.slot) return { ...u, date: to.date, slot: to.slot };
@@ -322,7 +324,7 @@ export function applyMenuOp(menu: Menu, op: MenuOp, ctx: OpContext): Menu {
         // A pin stays only for a meal that is still planned and for people still in the family.
         const portions = Object.fromEntries(Object.entries(item.portions).filter(([id]) => ids.has(id)));
         if (!req.slots.includes(meal.slot) || Object.keys(portions).length === 0) continue;
-        req.pins.push({ date: meal.date, slot: meal.slot, recipe_id: batch.recipe_id, method_id: batch.method_id, portions });
+        req.pins.push({ date: meal.date, slot: meal.slot, recipe_id: batch.recipe_id, method_id: batch.method_id, portions, batch_key: batch.id });
       }
       req.avoid_recipes = [...avoid].sort(compareStr);
       // Pinned dishes must keep their saved recipe version: generate against the snapshot catalog.
@@ -363,11 +365,43 @@ function checkMoveDate(menu: Menu, item: MenuItem, date: string): void {
   }
 }
 
-function retargetSingleUseBatch(menu: Menu, item: MenuItem, meal: MenuMeal): void {
-  const batch = batchOf(menu, item);
-  const uses = allItems(menu).filter((x) => x.item.batch_id === batch.id).length;
-  if (uses === 1) {
-    batch.cook_date = meal.date;
-    batch.slot = meal.slot;
+function checkMoveTarget(menu: Menu, catalog: Catalog, items: MenuItem[], target: MenuMeal, slotChanged: boolean): void {
+  if (items.length === 0) return;
+  const container = target.slot === 'lunch' && menu.settings.container_days.includes(isoWeekday(target.date));
+  const needsMain = slotChanged && Boolean(catalog.reference.meal_slots.find((s) => s.id === target.slot)?.main_course);
+  let hasMain = false;
+  for (const item of items) {
+    const batch = batchOf(menu, item);
+    const recipe = catalog.recipes[batch.recipe_id];
+    if (!recipe) continue;
+    if (slotChanged && !recipe.meal_types.includes(target.slot)) {
+      const name = catalog.reference.meal_slots.find((s) => s.id === target.slot)?.name.toLowerCase() ?? target.slot;
+      throw new EngineError('wrong_meal_type', `«${recipe.name}» не подходит на ${name}.`);
+    }
+    if (container && !recipe.container_ok) {
+      throw new EngineError('container_not_ok', `«${recipe.name}» не подходит для обеда в контейнере.`);
+    }
+    if (needsMain && !item.alternative_for && isMainCourse(catalog, recipe, target.slot)) {
+      hasMain = true;
+    }
+  }
+  if (needsMain && !hasMain && items.some((i) => !i.alternative_for)) {
+    const name = catalog.reference.meal_slots.find((s) => s.id === target.slot)?.name.toLowerCase() ?? target.slot;
+    throw new EngineError('wrong_meal_type', `На ${name} нужно основное или достаточно сытное блюдо.`);
+  }
+}
+
+function retargetMovedBatches(menu: Menu, batchIds: Set<string>): void {
+  for (const batchId of batchIds) {
+    const batch = menu.batches.find((b) => b.id === batchId);
+    if (!batch) continue;
+    const earliest = allItems(menu)
+      .filter((x) => x.item.batch_id === batchId)
+      .map((x) => x.meal)
+      .sort((a, b) => compareStr(a.date, b.date) || menu.slots.indexOf(a.slot) - menu.slots.indexOf(b.slot))[0];
+    if (earliest) {
+      batch.cook_date = earliest.date;
+      batch.slot = earliest.slot;
+    }
   }
 }

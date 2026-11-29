@@ -300,6 +300,8 @@ export interface PinnedItem {
   recipe_id: string;
   method_id: string;
   portions: Record<string, number>;
+  /** Preserves a shared multi-day batch when pinned items are regenerated. */
+  batch_key?: string;
 }
 
 export interface PlanRequest {
