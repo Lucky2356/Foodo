@@ -339,7 +339,7 @@ export function computeShopping(
         const own = loose && product.package ? product.package : null;
         const ownBase = own ? toBase(product, own.size, own.unit) : null;
         const buyPkg = loose ? (own && ownBase !== null && ownBase > 0 ? { ...own, base: ownBase } : null) : { ...pkg, base: sizeBase };
-        const count = buyPkg && effective > 0 ? Math.ceil(effective / buyPkg.base - 1e-9) : 0;
+        const count = buyPkg && effective > 0 ? Math.ceil(effective / buyPkg.base - 1e-6) : 0;
         line.package = buyPkg ? { size: buyPkg.size, unit: buyPkg.unit, count } : null;
         if (buyPkg) line.buy_qty = cleanQty(count * buyPkg.base);
         if (entry) {
