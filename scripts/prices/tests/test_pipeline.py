@@ -247,11 +247,21 @@ def test_strict_mode_reports_partial_collector_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         run.rosstat,
         "collect",
-        lambda cities, ctx: ([{"product_id": "potato"}], {"regions": 1, "cities": 1, "period": "2026-10"}),
+        lambda cities, ctx: (
+            [{"product_id": "potato"}],
+            {"regions": 1, "cities": 1, "period": "2026-10"},
+        ),
     )
-    monkeypatch.setattr(run.magnit, "collect", lambda *a, **kw: (_ for _ in ()).throw(FetchError("broken")))
+    monkeypatch.setattr(
+        run.magnit,
+        "collect",
+        lambda *a, **kw: (_ for _ in ()).throw(FetchError("broken")),
+    )
     assert run.main(["--dry-run", "--only", "rosstat", "--only", "magnit"]) == 0
-    assert run.main(["--dry-run", "--only", "rosstat", "--only", "magnit", "--strict"]) == 1
+    assert (
+        run.main(["--dry-run", "--only", "rosstat", "--only", "magnit", "--strict"])
+        == 1
+    )
 
 
 def test_metro_product_page_offer_and_case_of_packages() -> None:

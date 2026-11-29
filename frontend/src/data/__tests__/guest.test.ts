@@ -160,9 +160,10 @@ describe('guest storage', () => {
     expect(afterTransfer.from_pantry).toBeCloseTo(homeBefore, 6);
     expect(afterTransfer.transferred).toBe(true);
 
-    const pantryAfterTransfer = (await g.listPantry()).find((p) => p.product_id === target.product_id)!.qty;
+    const sumPantry = async () => (await g.listPantry()).filter((p) => p.product_id === target.product_id).reduce((s, p) => s + p.qty, 0);
+    const pantryAfterTransfer = await sumPantry();
     for (const b of record.menu.batches) await g.cook(record.id, b.id);
-    const pantryAfterCook = (await g.listPantry()).find((p) => p.product_id === target.product_id)?.qty ?? 0;
+    const pantryAfterCook = await sumPantry();
     expect(pantryAfterCook).toBeCloseTo(Math.max(0, pantryAfterTransfer - target.needed), 6);
   });
 

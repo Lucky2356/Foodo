@@ -713,10 +713,11 @@ describe('menu quality and edits (round 2)', () => {
       ],
       [product({ id: 'p' })],
     );
-    const mOven = generateMenu(request({ days: 1, members, slots: ['lunch'], settings: settings({ equipment: ['oven'] }) }), ovenCat).menu;
+    let mOven = generateMenu(request({ days: 1, members, slots: ['lunch'], settings: settings({ equipment: ['oven'] }) }), ovenCat).menu;
+    mOven = applyMenuOp(mOven, { op: 'replace', item_id: mOven.meals[0]!.items[0]!.id, recipe_id: 'oven-only' }, { catalog: ovenCat, members });
     const pinnedOven = applyMenuOp(mOven, { op: 'pin', item_id: mOven.meals[0]!.items[0]!.id, pinned: true }, { catalog: ovenCat, members });
     const afterEquip = applyMenuOp(pinnedOven, { op: 'regenerate', seed: 2 }, { catalog: ovenCat, members, settings: settings({ equipment: [] }) });
-    expect(afterEquip.conflicts.some((c) => c.code === 'pin_unusable' || c.code === 'pin_conflict' || /техник/i.test(c.message))).toBe(true);
+    expect(afterEquip.conflicts.some((c) => c.code === 'pin_invalid')).toBe(true);
   });
 
   it('editing a saved menu keeps working after a household member is removed', () => {

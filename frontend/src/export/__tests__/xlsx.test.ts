@@ -14,9 +14,9 @@ describe('XLSX export (check 15)', () => {
     const state = {
       manual_lines: [
         { id: 'manual:1', name: '=HYPERLINK("http://x")', qty: 1, unit: '=SUM(1,2)', department: 'Другое', price_kop: null },
-        { id: 'manual:home', name: 'Соль дома', qty: 1, unit: 'pcs', department: 'Бакалея', price_kop: null, at_home: true },
+        { id: 'manual:home', name: 'Соль дома', qty: 1, unit: 'pcs', department: 'Бакалея', price_kop: null },
       ],
-      marks: {},
+      marks: { 'manual:home': { at_home: true } },
       seen: {},
     };
     const shopping = { ...computeShopping(menu, catalog, [], null, state), state, shopping_revision: 1 } as unknown as ShoppingView;
