@@ -10,6 +10,7 @@ Priority per product (docs/PRICES.md):
 from __future__ import annotations
 
 import hashlib
+import math
 import statistics
 from datetime import date, timedelta
 from typing import Any
@@ -26,6 +27,7 @@ from .models import PriceObservation
 JSON = dict[str, Any]
 
 FRESH_DAYS = {"scraped": 45, "community": 90, "rosstat": 120}
+MIN_COMMUNITY_CONTRIBUTORS = 3
 
 
 def contributor_hash(user_id: int) -> str:
@@ -53,15 +55,31 @@ def public_prices(city: City | None, chain: StoreChain | None, today: date | Non
     products = {p.id: p for p in Product.objects.all()}
     chosen: dict[str, JSON] = {}
     if city is not None and chain is not None:
-        scraped = PriceObservation.objects.filter(kind="scraped", city=city, chain=chain, observed_on__gte=today - timedelta(days=FRESH_DAYS["scraped"]))
+        scraped = PriceObservation.objects.filter(
+            kind="scraped",
+            city=city,
+            chain=chain,
+            observed_on__gte=today - timedelta(days=FRESH_DAYS["scraped"]),
+            observed_on__lte=today,
+        )
         for o in scraped.order_by("product_id", "-observed_on", "-id"):
             if o.product_id not in chosen:
                 chosen[o.product_id] = _entry(o, "scraped", o.price_kop, f"Сайт сети {chain.name}, {city.name}")
-        community = PriceObservation.objects.filter(kind="community", city=city, chain=chain, observed_on__gte=today - timedelta(days=FRESH_DAYS["community"]))
+        community = PriceObservation.objects.filter(
+            kind="community",
+            city=city,
+            chain=chain,
+            observed_on__gte=today - timedelta(days=FRESH_DAYS["community"]),
+            observed_on__lte=today,
+        )
         groups: dict[str, list[PriceObservation]] = {}
         for o in community.order_by("-observed_on", "-id"):
             groups.setdefault(o.product_id, []).append(o)
         for pid, obs in groups.items():
+            # k-anonymity: never publish a single user's receipt price.
+            contributors = {o.contributor_hash for o in obs if o.contributor_hash}
+            if len(contributors) < MIN_COMMUNITY_CONTRIBUTORS:
+                continue
             product = products.get(pid)
             if product is None:
                 continue
@@ -80,7 +98,12 @@ def public_prices(city: City | None, chain: StoreChain | None, today: date | Non
             median_kop = int(statistics.median(per_unit) * size_newest + 0.5)
             chosen[pid] = _entry(newest, "community", median_kop, f"Медиана цен пользователей Foodo, {chain.name}, {city.name}", len(obs))
     if city is not None:
-        rosstat = PriceObservation.objects.filter(kind="rosstat", region=city.region, observed_on__gte=today - timedelta(days=FRESH_DAYS["rosstat"]))
+        rosstat = PriceObservation.objects.filter(
+            kind="rosstat",
+            region=city.region,
+            observed_on__gte=today - timedelta(days=FRESH_DAYS["rosstat"]),
+            observed_on__lte=today,
+        )
         # The city's own Rosstat average (published for larger cities) before the regional one.
         for o in rosstat.filter(city=city).order_by("product_id", "-observed_on", "-id"):
             if o.product_id not in chosen:
@@ -113,7 +136,9 @@ def merge_price_sources(own: list[JSON], public: list[JSON]) -> list[JSON]:
 def share_observation(
     *, user_id: int, city: City, chain: StoreChain, product_id: str, price_kop: int, package_size: float, package_unit: str, loose: bool, observed_on: date
 ) -> bool:
-    """Stores an anonymous community observation. Returns False for an exact repeat."""
+    """Stores an anonymous community observation. Returns False for an exact repeat or future date."""
+    if observed_on > date.today() + timedelta(days=1):
+        return False
     try:
         with transaction.atomic():
             PriceObservation.objects.create(
@@ -139,6 +164,7 @@ def import_observations(rows: list[JSON], kind: str) -> dict[str, Any]:
     """Validated idempotent import of scraped or Rosstat observations (from the price workflow)."""
     from datetime import date as _date
 
+    max_date = _date.today() + timedelta(days=1)
     products = set(Product.objects.values_list("id", flat=True))
     chains = {c.id: c for c in StoreChain.objects.all()}
     cities = {c.id: c for c in City.objects.all()}
@@ -147,53 +173,68 @@ def import_observations(rows: list[JSON], kind: str) -> dict[str, Any]:
     valid: list[PriceObservation] = []
     for i, r in enumerate(rows):
         where = f"[{i}]"
-        if r.get("product_id") not in products:
-            errors.append(f"{where} неизвестный продукт {r.get('product_id')}")
+        pid = r.get("product_id") if isinstance(r, dict) else None
+        if not isinstance(pid, str) or pid not in products:
+            errors.append(f"{where} неизвестный продукт {pid}")
             continue
         price = r.get("price_kop")
         size = r.get("package_size")
+        unit = r.get("package_unit")
         if (
             not isinstance(price, int)
+            or isinstance(price, bool)
             or price <= 0
             or not isinstance(size, (int, float))
+            or isinstance(size, bool)
+            or not math.isfinite(size)
             or size <= 0
-            or r.get("package_unit") not in {"g", "kg", "ml", "l", "pcs"}
+            or not isinstance(unit, str)
+            or unit not in {"g", "kg", "ml", "l", "pcs"}
         ):
             errors.append(f"{where} некорректная цена или упаковка")
             continue
         try:
-            observed = _date.fromisoformat(r["observed_on"])
+            raw_date = r["observed_on"]
+            if not isinstance(raw_date, str):
+                raise TypeError
+            observed = _date.fromisoformat(raw_date)
         except (KeyError, TypeError, ValueError):
             errors.append(f"{where} некорректная дата")
+            continue
+        if observed > max_date:
+            errors.append(f"{where} дата наблюдения в будущем: {observed.isoformat()}")
             continue
         chain = city = None
         region = r.get("region") or ""
         if kind == "scraped":
-            chain = chains.get(r.get("chain_id"))
-            city = cities.get(r.get("city_id"))
+            cid = r.get("chain_id")
+            city_id = r.get("city_id")
+            chain = chains.get(cid) if isinstance(cid, str) else None
+            city = cities.get(city_id) if isinstance(city_id, str) else None
             if chain is None or city is None:
                 errors.append(f"{where} неизвестная сеть или город")
                 continue
             region = city.region
-        elif region not in regions:
+        elif not isinstance(region, str) or region not in regions:
             errors.append(f"{where} неизвестный регион {region}")
             continue
         elif r.get("city_id"):
             # Rosstat also publishes averages for individual cities; they must lie in the stated region.
-            city = cities.get(r.get("city_id"))
+            city_id = r.get("city_id")
+            city = cities.get(city_id) if isinstance(city_id, str) else None
             if city is None or city.region != region:
                 errors.append(f"{where} город не найден в регионе {region}")
                 continue
         valid.append(
             PriceObservation(
                 kind=kind,
-                product_id=r["product_id"],
+                product_id=pid,
                 chain=chain,
                 city=city,
                 region=region,
                 price_kop=price,
                 package_size=float(size),
-                package_unit=r["package_unit"],
+                package_unit=unit,
                 loose=bool(r.get("loose", kind == "rosstat")),
                 observed_on=observed,
                 source=str(r.get("source", ""))[:200],

@@ -3,6 +3,7 @@ every reference, unit and number is checked before anything is written."""
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -21,7 +22,11 @@ Error = dict[str, str]
 
 
 def _num(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _str_in(value: Any, allowed: set[str]) -> bool:
+    return isinstance(value, str) and value in allowed
 
 
 def _err(errors: list[Error], path: str, code: str, message: str) -> None:
@@ -49,13 +54,13 @@ def validate_products(products: Any, categories: set[str], allergens: set[str], 
             seen.add(pid)
         if not isinstance(p.get("name"), str) or not p["name"].strip() or len(p["name"]) > 200:
             _err(errors, f"{path}.name", "invalid_name", "Нужно название до 200 символов.")
-        if p.get("category") not in categories:
+        if not _str_in(p.get("category"), categories):
             _err(errors, f"{path}.category", "unknown_category", f"Неизвестная категория: {p.get('category')}.")
         if not isinstance(p.get("department"), str) or not p["department"]:
             _err(errors, f"{path}.department", "invalid_department", "Нужен отдел магазина.")
-        if p.get("state") not in STATES:
+        if not _str_in(p.get("state"), STATES):
             _err(errors, f"{path}.state", "invalid_state", "Состояние: raw, dry, cooked или processed.")
-        if p.get("base_unit") not in BASE_UNITS:
+        if not _str_in(p.get("base_unit"), BASE_UNITS):
             _err(errors, f"{path}.base_unit", "invalid_unit", "Базовая единица: g, ml или pcs.")
         ef = p.get("edible_fraction")
         if not _num(ef) or not 0 < ef <= 1:
@@ -69,19 +74,27 @@ def validate_products(products: Any, categories: set[str], allergens: set[str], 
         if p.get("base_unit") == "ml" and not p.get("density_g_ml") and p.get("spoon_g"):
             pass  # allowed: such products simply cannot be converted spoon→ml
         spoon = p.get("spoon_g") or {}
-        if not isinstance(spoon, dict) or any(k not in SPOONS or not _num(v) or v <= 0 for k, v in spoon.items()):
+        if not isinstance(spoon, dict) or any(not _str_in(k, SPOONS) or not _num(v) or v <= 0 for k, v in spoon.items()):
             _err(errors, f"{path}.spoon_g", "invalid_spoons", "Ложки: tbsp, tsp, pinch с массой в граммах.")
         pkg = p.get("package")
-        if pkg is not None and (not isinstance(pkg, dict) or not _num(pkg.get("size")) or pkg["size"] <= 0 or pkg.get("unit") not in PACKAGE_UNITS):
+        if pkg is not None and (not isinstance(pkg, dict) or not _num(pkg.get("size")) or pkg["size"] <= 0 or not _str_in(pkg.get("unit"), PACKAGE_UNITS)):
             _err(errors, f"{path}.package", "invalid_package", "Упаковка: размер и единица (g, kg, ml, l, pcs).")
-        for a in p.get("allergens", []):
-            if a not in allergens:
-                _err(errors, f"{path}.allergens", "unknown_allergen", f"Неизвестный аллерген: {a}.")
-        for c in p.get("contains", []):
-            if c not in all_ids:
-                _err(errors, f"{path}.contains", "unknown_product", f"Состав ссылается на неизвестный продукт: {c}.")
-            if c == pid:
-                _err(errors, f"{path}.contains", "self_reference", "Продукт не может содержать сам себя.")
+        allergen_list = p.get("allergens", [])
+        if not isinstance(allergen_list, list):
+            _err(errors, f"{path}.allergens", "invalid_allergens", "Аллергены должны быть списком.")
+        else:
+            for a in allergen_list:
+                if not _str_in(a, allergens):
+                    _err(errors, f"{path}.allergens", "unknown_allergen", f"Неизвестный аллерген: {a}.")
+        contains_list = p.get("contains", [])
+        if not isinstance(contains_list, list):
+            _err(errors, f"{path}.contains", "invalid_contains", "Состав должен быть списком.")
+        else:
+            for c in contains_list:
+                if not _str_in(c, all_ids):
+                    _err(errors, f"{path}.contains", "unknown_product", f"Состав ссылается на неизвестный продукт: {c}.")
+                if c == pid:
+                    _err(errors, f"{path}.contains", "self_reference", "Продукт не может содержать сам себя.")
         if not isinstance(p.get("composition_known", True), bool):
             _err(errors, f"{path}.composition_known", "invalid_bool", "Ожидается true или false.")
         nutrients = p.get("nutrients")
@@ -124,10 +137,10 @@ def validate_recipes(recipes: Any, products: set[str], reference: dict[str, Any]
             seen.add(rid)
         if not isinstance(r.get("name"), str) or not r["name"].strip() or len(r["name"]) > 200:
             _err(errors, f"{path}.name", "invalid_name", "Нужно название до 200 символов.")
-        if r.get("category") not in categories:
+        if not _str_in(r.get("category"), categories):
             _err(errors, f"{path}.category", "unknown_category", f"Неизвестная категория рецепта: {r.get('category')}.")
         meal_types = r.get("meal_types")
-        if not isinstance(meal_types, list) or not meal_types or any(m not in slots for m in meal_types):
+        if not isinstance(meal_types, list) or not meal_types or any(not _str_in(m, slots) for m in meal_types):
             _err(errors, f"{path}.meal_types", "invalid_meal_types", "Укажите приёмы пищи из справочника.")
         servings = r.get("servings")
         if not isinstance(servings, int) or isinstance(servings, bool) or not 1 <= servings <= 50:
@@ -144,11 +157,11 @@ def validate_recipes(recipes: Any, products: set[str], reference: dict[str, Any]
             if not isinstance(ing, dict):
                 _err(errors, ipath, "not_an_object", "Ожидается объект ингредиента.")
                 continue
-            if ing.get("product") not in products:
+            if not _str_in(ing.get("product"), products):
                 _err(errors, f"{ipath}.product", "unknown_product", f"Неизвестный продукт: {ing.get('product')}.")
             if not _num(ing.get("qty")) or ing["qty"] <= 0:
                 _err(errors, f"{ipath}.qty", "invalid_qty", "Количество — положительное число.")
-            if ing.get("unit") not in RECIPE_UNITS:
+            if not _str_in(ing.get("unit"), RECIPE_UNITS):
                 _err(errors, f"{ipath}.unit", "invalid_unit", f"Недопустимая единица: {ing.get('unit')}.")
         methods = r.get("methods")
         if not isinstance(methods, list) or not methods:
@@ -168,27 +181,33 @@ def validate_recipes(recipes: Any, products: set[str], reference: dict[str, Any]
             if not isinstance(m.get("name"), str) or not m["name"]:
                 _err(errors, f"{mpath}.name", "invalid_name", "Нужно название способа.")
             eq = m.get("equipment")
-            if not isinstance(eq, list) or any(e not in equipment for e in eq):
+            if not isinstance(eq, list) or any(not _str_in(e, equipment) for e in eq):
                 _err(errors, f"{mpath}.equipment", "unknown_equipment", "Техника должна быть из справочника.")
             for key in ("active_min", "total_min"):
                 v = m.get(key)
                 if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 24 * 60:
                     _err(errors, f"{mpath}.{key}", "invalid_time", "Время в минутах, от 0 до 1440.")
-            if isinstance(m.get("active_min"), int) and isinstance(m.get("total_min"), int) and m["active_min"] > m["total_min"]:
+            if (
+                isinstance(m.get("active_min"), int)
+                and not isinstance(m.get("active_min"), bool)
+                and isinstance(m.get("total_min"), int)
+                and not isinstance(m.get("total_min"), bool)
+                and m["active_min"] > m["total_min"]
+            ):
                 _err(errors, f"{mpath}.active_min", "active_gt_total", "Активное время не может быть больше общего.")
             steps = m.get("steps")
             if not isinstance(steps, list) or not steps or any(not isinstance(s, str) or not s.strip() for s in steps):
                 _err(errors, f"{mpath}.steps", "invalid_steps", "Нужны непустые шаги.")
         techs = r.get("techniques")
-        if techs is not None and (not isinstance(techs, list) or any(t not in techniques for t in techs)):
+        if techs is not None and (not isinstance(techs, list) or any(not _str_in(t, techniques) for t in techs)):
             _err(errors, f"{path}.techniques", "unknown_technique", "Приёмы должны быть из справочника (или null, если неизвестны).")
         tags = r.get("diet_tags", [])
-        if not isinstance(tags, list) or any(t not in diet_tags for t in tags):
+        if not isinstance(tags, list) or any(not _str_in(t, diet_tags) for t in tags):
             _err(errors, f"{path}.diet_tags", "unknown_diet_tag", "Теги режима питания должны быть из справочника.")
         if not isinstance(r.get("container_ok"), bool):
             _err(errors, f"{path}.container_ok", "invalid_bool", "Ожидается true или false.")
         cuisine = r.get("cuisine")
-        if cuisine is not None and cuisine not in cuisines:
+        if cuisine is not None and not _str_in(cuisine, cuisines):
             _err(errors, f"{path}.cuisine", "unknown_cuisine", "Кухня должна быть из справочника.")
         spicy = r.get("spicy", 0)
         if not isinstance(spicy, int) or isinstance(spicy, bool) or not 0 <= spicy <= 2:
@@ -196,9 +215,9 @@ def validate_recipes(recipes: Any, products: set[str], reference: dict[str, Any]
         if not isinstance(r.get("kid_friendly", False), bool):
             _err(errors, f"{path}.kid_friendly", "invalid_bool", "Ожидается true или false.")
         ingredients = r.get("ingredients") if isinstance(r.get("ingredients"), list) else []
-        if spicy == 0 and any(isinstance(i, dict) and i.get("product") in hot_products for i in ingredients):
+        if spicy == 0 and any(isinstance(i, dict) and _str_in(i.get("product"), hot_products) for i in ingredients):
             _err(errors, f"{path}.spicy", "spicy_mismatch", "В составе есть острый продукт — острота должна быть «Немного» или «Острое».")
-        if isinstance(spicy, int) and spicy > 0 and r.get("kid_friendly") is True:
+        if isinstance(spicy, int) and not isinstance(spicy, bool) and spicy > 0 and r.get("kid_friendly") is True:
             _err(errors, f"{path}.kid_friendly", "spicy_for_kids", "Острое блюдо нельзя отметить как подходящее детям.")
         image = r.get("image")
         if image is not None:

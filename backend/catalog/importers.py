@@ -8,9 +8,11 @@ import io
 import json
 from typing import Any
 
+from django.db import transaction
+
 from engine.nutrition import NUTRIENT_IDS
 
-from .services import ImportResult, upsert_products, upsert_recipes
+from .services import ImportResult, bulk_catalog_change, upsert_products, upsert_recipes
 
 PRODUCT_CSV_COLUMNS = [
     "id",
@@ -83,14 +85,30 @@ def import_catalog_file(name: str, content: bytes, *, dry_run: bool) -> dict[str
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("Ожидается JSON-объект с ключами products и/или recipes.")
+    if "products" not in data and "recipes" not in data:
+        raise ValueError("В файле нет разделов products или recipes.")
+
+    extra_products = (
+        {p["id"] for p in data["products"] if isinstance(p, dict) and isinstance(p.get("id"), str)}
+        if isinstance(data.get("products"), list)
+        else set()
+    )
     if "products" in data:
-        out["products"] = upsert_products(data["products"], dry_run=dry_run).as_dict()
+        out["products"] = upsert_products(data["products"], dry_run=True).as_dict()
         if out["products"]["errors"]:
             return out
     if "recipes" in data:
-        out["recipes"] = upsert_recipes(data["recipes"], dry_run=dry_run).as_dict()
-    if not out:
-        raise ValueError("В файле нет разделов products или recipes.")
+        out["recipes"] = upsert_recipes(data["recipes"], dry_run=True, extra_products=extra_products).as_dict()
+        if out["recipes"]["errors"]:
+            return out
+    if dry_run:
+        return out
+
+    with transaction.atomic(), bulk_catalog_change():
+        if "products" in data:
+            out["products"] = upsert_products(data["products"], dry_run=False).as_dict()
+        if "recipes" in data:
+            out["recipes"] = upsert_recipes(data["recipes"], dry_run=False).as_dict()
     return out
 
 

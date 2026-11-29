@@ -7,15 +7,15 @@ from typing import Any
 from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
-from .models import Allergen, Article, Category, DietTag, Equipment, NutrientTargetSet, Product, ReferenceData, Technique
+from .models import Allergen, Article, Category, DietTag, Equipment, NutrientTargetSet, Product, Recipe, ReferenceData, Technique
 
 TRACKED = (Allergen, Category, DietTag, Equipment, NutrientTargetSet, Product, ReferenceData, Technique, Article)
 
 
 @receiver(post_save)
 @receiver(post_delete)
-def _catalog_changed(sender: Any, **kwargs: Any) -> None:
-    if sender in TRACKED:
+def _catalog_changed(sender: Any, instance: Any = None, **kwargs: Any) -> None:
+    if sender in TRACKED or (sender is Recipe and getattr(instance, "visibility", None) == "public"):
         from .services import bump_catalog_version
 
         bump_catalog_version()
