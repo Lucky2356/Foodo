@@ -70,6 +70,31 @@ describe('guest storage', () => {
     expect((await empty.getMenu(record.id)).menu).toEqual(record.menu);
   });
 
+  it('handles an empty-DB export and a legacy backup missing household.settings without crashing', async () => {
+    const freshExport = JSON.parse(JSON.stringify(await exportGuestData()));
+    expect(freshExport.household.settings.plan.skill).toBe('any');
+
+    delete freshExport.household.settings;
+    await importGuestData(freshExport, 'replace', seedCatalog());
+    const g = gateway();
+    const h = await g.getHousehold();
+    expect(h.settings.slots).toEqual(['breakfast', 'lunch', 'snack', 'dinner']);
+    expect(h.settings.plan.skill).toBe('any');
+
+    await expect(importGuestData({ ...freshExport, household: null }, 'replace', seedCatalog())).rejects.toThrow(/Настройки семьи/);
+  });
+
+  it('prunes deleted member from slot_members in guest household settings', async () => {
+    const g = gateway();
+    const a = await g.addMember({ name: 'Аня' });
+    const b = await g.addMember({ name: 'Борис' });
+    const h = await g.getHousehold();
+    await g.updateHousehold({ settings: { ...h.settings, slot_members: { lunch: [a.id, b.id] } } });
+    await g.deleteMember(b.id);
+    const after = await g.getHousehold();
+    expect(after.settings.slot_members).toEqual({ lunch: [a.id] });
+  });
+
   it('a broken backup is refused before anything is changed', async () => {
     const g = gateway();
     await g.addMember({ name: 'Аня' });

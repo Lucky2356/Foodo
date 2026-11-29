@@ -18,6 +18,8 @@ const SPICE_OPTIONS: { value: '0' | '1' | '2'; label: string }[] = [
   { value: '2', label: 'Острое' },
 ];
 
+type DraftIngredient = Omit<Ingredient, 'qty'> & { qty: number | null };
+
 /** A private recipe: visible only to this household, used by the generator like any other. */
 export default function RecipeEditorPage() {
   const { recipeId } = useParams();
@@ -47,7 +49,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
   const [mealTypes, setMealTypes] = useState<string[]>(initial?.meal_types ?? ['lunch', 'dinner']);
   const [servings, setServings] = useState(initial?.servings ?? 2);
   const [yieldG, setYieldG] = useState<number | null>(initial?.yield_g ?? null);
-  const [ingredients, setIngredients] = useState<Ingredient[]>(initial?.ingredients ?? []);
+  const [ingredients, setIngredients] = useState<DraftIngredient[]>(initial?.ingredients ?? []);
   const [equipment, setEquipment] = useState<string[]>(method0?.equipment ?? ['stove']);
   const [totalMin, setTotalMin] = useState<number | null>(method0?.total_min ?? 30);
   const [activeMin, setActiveMin] = useState<number | null>(method0?.active_min ?? 15);
@@ -69,7 +71,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
     meal_types: mealTypes,
     servings,
     yield_g: yieldG,
-    ingredients,
+    ingredients: ingredients.map((i) => ({ ...i, qty: i.qty ?? 0 })),
     methods: [{ id: 'main', name: 'Основной способ', equipment, active_min: activeMin ?? Number.NaN, total_min: totalMin ?? Number.NaN, steps: steps.split('\n').map((s) => s.trim()).filter(Boolean) }],
     techniques: techniques.length ? techniques : null,
     diet_tags: initial?.diet_tags ?? [],
@@ -161,8 +163,8 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
                 decimal
                 style={{ width: 100 }}
                 aria-label={`Количество: ${product?.name ?? ing.product}`}
-                value={ing.qty === 0 ? null : ing.qty}
-                onChange={(v) => setIngredients((l) => l.map((x, j) => (j === i ? { ...x, qty: v ?? 0 } : x)))}
+                value={ing.qty}
+                onChange={(v) => setIngredients((l) => l.map((x, j) => (j === i ? { ...x, qty: v } : x)))}
               />
               <select className="input" style={{ width: 110 }} value={ing.unit} aria-label={`Единица: ${product?.name ?? ing.product}`} onChange={(e) => setIngredients((l) => l.map((x, j) => (j === i ? { ...x, unit: e.target.value as RecipeUnit } : x)))}>
                 {units.map((u) => (
@@ -177,7 +179,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
             </div>
           );
         })}
-        <ProductPicker label="Добавить ингредиент" value={null} exclude={ingredients.map((i) => i.product)} onChange={(p) => setIngredients((l) => [...l, { product: p.id, qty: 0, unit: p.base_unit === 'pcs' ? 'pcs' : p.base_unit === 'ml' ? 'ml' : 'g' }])} />
+        <ProductPicker label="Добавить ингредиент" value={null} exclude={ingredients.map((i) => i.product)} onChange={(p) => setIngredients((l) => [...l, { product: p.id, qty: null, unit: p.base_unit === 'pcs' ? 'pcs' : p.base_unit === 'ml' ? 'ml' : 'g' }])} />
         <p className="muted tiny">Единицы предлагаются только те, для которых у продукта есть коэффициент (плотность, масса штуки или ложки).</p>
       </section>
       <section className="card stack">

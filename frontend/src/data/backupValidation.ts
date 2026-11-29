@@ -48,7 +48,7 @@ function menuProblem(m: unknown): string | null {
   for (const meal of menu.meals as unknown[]) {
     if (!isObj(meal) || !Array.isArray(meal.items)) return 'приём пищи повреждён';
     for (const item of meal.items as unknown[]) {
-      if (!isObj(item) || !isObj(item.portions) || !batches.has(item.batch_id)) return 'блюдо ссылается на несуществующую партию';
+      if (!isObj(item) || !isObj(item.portions) || batches.has(item.batch_id) === false) return 'блюдо ссылается на несуществующую партию';
     }
   }
   return null;
@@ -93,6 +93,13 @@ function habitProblem(h: unknown): string | null {
 /** Problems of a backup in Russian, «Раздел, запись N: что не так»; empty when the file is sound. */
 export function backupProblems(data: GuestExport, catalog: Catalog): string[] {
   const out: string[] = [];
+  if (!isObj(data.household)) out.push('Настройки семьи повреждены');
+  else if (data.household.settings !== undefined && data.household.settings !== null) {
+    const s = data.household.settings as unknown;
+    if (!isObj(s) || (s.slots !== undefined && !Array.isArray(s.slots)) || (s.plan !== undefined && !isObj(s.plan))) {
+      out.push('Настройки семьи повреждены');
+    }
+  }
   const check = (section: string, list: unknown[], fn: (x: unknown) => string | null) => {
     list.forEach((x, i) => {
       const problem = fn(x);

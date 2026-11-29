@@ -111,7 +111,10 @@ export class GuestGateway implements Gateway {
   private async householdRow(): Promise<GuestHousehold> {
     const db = await this.db();
     const row = (await db.get('kv', 'household')) as GuestHousehold | undefined;
-    if (row) return { ...row, settings: { ...DEFAULT_HOUSEHOLD_SETTINGS, ...row.settings, plan: { ...DEFAULT_SETTINGS, ...row.settings.plan } } };
+    if (row) {
+      const s = row.settings ?? DEFAULT_HOUSEHOLD_SETTINGS;
+      return { ...row, settings: { ...DEFAULT_HOUSEHOLD_SETTINGS, ...s, plan: { ...DEFAULT_SETTINGS, ...(s.plan ?? {}) } } };
+    }
     const fresh: GuestHousehold = { id: 'guest', name: 'Моя семья', settings: structuredClone(DEFAULT_HOUSEHOLD_SETTINGS), city: null, store_chain_id: null, share_prices: false };
     await db.put('kv', fresh, 'household');
     return fresh;
@@ -185,6 +188,13 @@ export class GuestGateway implements Gateway {
   async deleteMember(id: string): Promise<void> {
     const db = await this.db();
     await db.delete('members', id);
+    const row = (await db.get('kv', 'household')) as GuestHousehold | undefined;
+    if (row?.settings?.slot_members) {
+      const slot_members = Object.fromEntries(
+        Object.entries(row.settings.slot_members).map(([k, v]) => [k, v.filter((x) => x !== id)]),
+      );
+      await db.put('kv', { ...row, settings: { ...row.settings, slot_members } }, 'household');
+    }
   }
 
   async listMenus(): Promise<MenuSummary[]> {
