@@ -30,9 +30,11 @@ test.describe('guest mode (static site, no server)', () => {
   test('recipe editor keeps 0,5 typed character by character in ingredient quantity', async ({ page }) => {
     await page.goto('./#/recipes/new');
     await expect(page.getByRole('heading', { level: 1, name: 'Новый рецепт' })).toBeVisible();
-    await page.getByPlaceholder('Например: курица, гречка, молоко').fill('Молоко 2,5%');
-    await page.getByRole('button', { name: /Молоко 2,5%/ }).first().click();
-    const qtyInput = page.getByLabel('Количество: Молоко 2,5%');
+    const picker = page.getByRole('combobox', { name: 'Добавить ингредиент' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await page.getByRole('option', { name: /Картофель/ }).first().click();
+    const qtyInput = page.locator('input[aria-label^="Количество:"]').first();
     await qtyInput.click();
     await qtyInput.pressSequentially('0,5');
     await expect(qtyInput).toHaveValue('0,5');
