@@ -55,6 +55,14 @@ export default function UpdateBanner() {
     }
     case 'installing':
       body = <strong>Файл проверен. Подтвердите установку версии {phase.version} в окне Android.</strong>;
+      actions = (
+        <>
+          <button className="btn small" onClick={() => void startUpdate()}>
+            Повторить
+          </button>
+          {later}
+        </>
+      );
       break;
     case 'needsPermission':
       tone = 'warn';

@@ -208,7 +208,7 @@ jobs:
           bash -n deploy/server/*.sh
       - name: Setup with the previous release (TLS from Caddy's own CA)
         run: |
-          releases=$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=2")
+          releases=$(curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=2")
           echo "LATEST=$(printf '%s' "$releases" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["tag_name"].lstrip("v"))')" >> "$GITHUB_ENV"
           prev=$(printf '%s' "$releases" | python3 -c 'import json,sys; print(json.load(sys.stdin)[1]["tag_name"].lstrip("v"))')
           echo "PREVIOUS=$prev" >> "$GITHUB_ENV"

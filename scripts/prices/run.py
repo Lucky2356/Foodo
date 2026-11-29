@@ -92,6 +92,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Return non-zero if any selected collector failed (data from healthy ones is still saved).",
+    )
+    parser.add_argument(
         "--only", choices=["rosstat", "magnit", "metro", "check"], action="append"
     )
     args = parser.parse_args(argv)
@@ -224,17 +229,11 @@ def main(argv: list[str] | None = None) -> int:
     status["generated_at"] = now()
     if not args.dry_run:
         write("status.json", status)
-    failed = [
-        k
-        for k in ("rosstat", "magnit", "metro")
-        if k in only and not sources.get(k, {}).get("ok")
-    ]
-    return (
-        1
-        if len(failed) == len([k for k in ("rosstat", "magnit", "metro") if k in only])
-        and failed
-        else 0
-    )
+    collectors = [k for k in ("rosstat", "magnit", "metro") if k in only]
+    failed = [k for k in collectors if not sources.get(k, {}).get("ok")]
+    if args.strict and failed:
+        return 1
+    return 1 if failed and len(failed) == len(collectors) else 0
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { chainsForCity, detectCity, loadChains, loadCities, searchCities } from '../data/geo';
 import type { Chain, City } from '../data/geo';
+import { NATIVE_BUILD } from '../lib/config';
 import { useApp } from '../state/app';
 import { Icon } from './icons';
 import { Chip } from './kit';
@@ -44,20 +45,24 @@ export function CityChooser({
   };
   return (
     <div className="stack" style={{ ['--gap' as string]: '12px' }}>
-      <div className="row wrap">
-        <button type="button" className="btn primary" onClick={() => void detect()} disabled={detecting}>
-          {detecting ? <span className="spinner" /> : <Icon name="location" size={18} />} Определить мой город
-        </button>
-        {city && (
-          <span className="badge green">
-            <Icon name="location" size={14} /> {city.name}, {city.region}
-          </span>
-        )}
-      </div>
+      {(!NATIVE_BUILD || city) && (
+        <div className="row wrap">
+          {!NATIVE_BUILD && (
+            <button type="button" className="btn primary" onClick={() => void detect()} disabled={detecting}>
+              {detecting ? <span className="spinner" /> : <Icon name="location" size={18} />} Определить мой город
+            </button>
+          )}
+          {city && (
+            <span className="badge green">
+              <Icon name="location" size={14} /> {city.name}, {city.region}
+            </span>
+          )}
+        </div>
+      )}
       <label className="search">
         <span className="visually-hidden">Найти город</span>
         <Icon name="search" size={18} />
-        <input className="input" placeholder="Или найдите город вручную" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="input" placeholder={NATIVE_BUILD ? 'Найдите город' : 'Или найдите город вручную'} value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
       {query && (
         <div className="chips">
@@ -76,7 +81,11 @@ export function CityChooser({
           ))}
         </div>
       )}
-      <p className="muted tiny">Местоположение используется только на этом устройстве, чтобы найти ближайший город из встроенного списка; координаты никуда не отправляются.</p>
+      <p className="muted tiny">
+        {NATIVE_BUILD
+          ? 'Выберите город из встроенного списка, чтобы видеть местные цены; выбор хранится только на этом устройстве.'
+          : 'Местоположение используется только на этом устройстве, чтобы найти ближайший город из встроенного списка; координаты никуда не отправляются.'}
+      </p>
       {city && (
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
           <span className="label">Где обычно покупаете</span>
