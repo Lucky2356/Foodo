@@ -383,7 +383,7 @@ def apply_menu_op(menu: JSON, op: JSON, ctx: JSON) -> JSON:
 
     _normalise_batches(nxt)
     nxt["revision"] = menu["revision"] + 1
-    violations = menu_violations(nxt, snapshot_catalog(nxt, catalog), ctx["members"])
+    violations = menu_violations(nxt, snapshot_catalog(nxt, catalog), ctx["members"], allow_removed_members=True)
     if violations:
         raise EngineError("restriction_violation", violations[0], {"violations": violations})
     return nxt

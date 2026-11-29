@@ -229,6 +229,7 @@ def test_guest_import_preview_and_conflict_resolution(alice: Any) -> None:
     hid = household_id(user)
     existing = add_member(client, hid, name="Аня")
     data = guest_export({})
+    data["household"]["settings"]["slot_members"] = {"lunch": ["g-anya", "g-kid"]}
     req = {
         "start_date": "2026-10-19",
         "days": 1,
@@ -267,6 +268,8 @@ def test_guest_import_preview_and_conflict_resolution(alice: Any) -> None:
     assert added["members"] == 1 and added["menus"] == 1 and added["pantry"] == 1 and added["water"] == 1
     household = client.get(f"/api/households/{hid}/").json()
     assert sorted(m["name"] for m in household["members"]) == ["Аня", "Миша"]
+    kid = next(m for m in household["members"] if m["name"] == "Миша")
+    assert household["settings"]["slot_members"] == {"lunch": [existing["id"], kid["id"]]}
     menus = client.get(f"/api/households/{hid}/menus/").json()
     menu = client.get(f"/api/households/{hid}/menus/{menus[0]['id']}/").json()["menu"]
     ids = {m["id"] for m in household["members"]}

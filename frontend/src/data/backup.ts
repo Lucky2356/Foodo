@@ -1,6 +1,8 @@
+import { DEFAULT_SETTINGS } from '../engine';
 import type { Catalog, Member, Menu, Recipe } from '../engine';
 import { backupProblems, matchMembers } from './backupValidation';
 import { ApiError } from './api';
+import { DEFAULT_HOUSEHOLD_SETTINGS } from './guestGateway';
 import { GUEST_FORMAT_VERSION, openGuestDb } from './localDb';
 import type { GuestDb, GuestHousehold, GuestSchema, StoredMenu, StoredWater } from './localDb';
 import type { IDBPTransaction } from 'idb';
@@ -41,7 +43,14 @@ export interface GuestExport {
 export async function exportGuestData(db?: GuestDb): Promise<GuestExport> {
   const d = db ?? (await openGuestDb());
   const household = ((await d.get('kv', 'household')) as GuestHousehold | undefined) ?? null;
-  const { id: _id, ...householdRest } = household ?? { id: 'guest', name: 'Моя семья', settings: undefined, city: null, store_chain_id: null, share_prices: false };
+  const { id: _id, ...householdRest } = household ?? {
+    id: 'guest',
+    name: 'Моя семья',
+    settings: structuredClone(DEFAULT_HOUSEHOLD_SETTINGS),
+    city: null,
+    store_chain_id: null,
+    share_prices: false,
+  };
   return {
     format: EXPORT_FORMAT,
     format_version: GUEST_FORMAT_VERSION,
@@ -141,7 +150,10 @@ async function writeBackup(
     for (const s of stores) if (s !== 'kv') await tx.objectStore(s).clear();
   }
   const kv = tx.objectStore('kv');
-  if (mode === 'replace' || !(await kv.get('household'))) await kv.put({ id: 'guest', ...data.household }, 'household');
+  const h = data.household ?? { name: 'Моя семья', settings: structuredClone(DEFAULT_HOUSEHOLD_SETTINGS), city: null, store_chain_id: null, share_prices: false };
+  const s = h.settings ?? DEFAULT_HOUSEHOLD_SETTINGS;
+  const settings = { ...DEFAULT_HOUSEHOLD_SETTINGS, ...s, plan: { ...DEFAULT_SETTINGS, ...(s.plan ?? {}) } };
+  if (mode === 'replace' || !(await kv.get('household'))) await kv.put({ id: 'guest', ...h, settings }, 'household');
   const favorites = new Set([...(mode === 'merge' ? (((await kv.get('favorites')) as string[] | undefined) ?? []) : []), ...data.favorites]);
   await kv.put([...favorites], 'favorites');
   let members = 0;

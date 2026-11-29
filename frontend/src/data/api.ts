@@ -19,6 +19,7 @@ export class OfflineError extends ApiError {
 }
 
 function csrfToken(): string {
+  if (typeof document === 'undefined') return '';
   const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
   return match ? decodeURIComponent(match[1] as string) : '';
 }
@@ -28,16 +29,25 @@ let csrfReady: Promise<void> | null = null;
 /** Ensures the CSRF cookie exists before the first unsafe request. */
 export function ensureCsrf(): Promise<void> {
   if (csrfToken()) return Promise.resolve();
-  csrfReady ??= fetch(`${API_BASE}/auth/csrf/`, { credentials: 'same-origin' }).then(() => undefined);
+  if (!csrfReady) {
+    csrfReady = fetch(`${API_BASE}/auth/csrf/`, { credentials: 'same-origin' })
+      .then((r) => {
+        if (!r.ok) throw new ApiError('csrf_error', `Ошибка сервера (${r.status}).`, r.status);
+      })
+      .catch((e) => {
+        csrfReady = null;
+        throw e;
+      });
+  }
   return csrfReady;
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const method = init.method ?? 'GET';
   const unsafe = method !== 'GET' && method !== 'HEAD';
-  if (unsafe) await ensureCsrf();
   let response: Response;
   try {
+    if (unsafe) await ensureCsrf();
     response = await fetch(`${API_BASE}${path}`, {
       method,
       credentials: 'same-origin',
@@ -50,6 +60,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       signal: init.signal,
     });
   } catch (e) {
+    if (e instanceof ApiError) throw e;
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     throw new OfflineError();
   }

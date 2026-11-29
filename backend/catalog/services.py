@@ -307,10 +307,11 @@ def upsert_products(products: list[JSON], *, dry_run: bool = False) -> ImportRes
     return result
 
 
+@transaction.atomic
 def save_recipe(data: JSON, owner_household_id: Any | None = None) -> tuple[Recipe, str]:
     """Creates or updates a recipe; a content change creates a new frozen version.
     Returns the recipe and one of "created", "updated", "unchanged"."""
-    existing = Recipe.objects.filter(pk=data["id"]).prefetch_related("ingredients", "methods").first()
+    existing = Recipe.objects.select_for_update().filter(pk=data["id"]).prefetch_related("ingredients", "methods").first()
     incoming = {**data, "visibility": "private" if owner_household_id else "public"}
     incoming.pop("owner", None)
     if existing is not None:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateMenu, rankCandidates } from '../generator';
+import { generateMenu, menuViolations, rankCandidates } from '../generator';
 import { applyMenuOp } from '../menuOps';
 import { productClosure } from '../catalog';
 import { computeShopping, emptyShoppingState } from '../shopping';
@@ -651,5 +651,19 @@ describe('menu quality and edits (round 2)', () => {
     const withNote = { ...menu, unfilled: [{ date: b.date, slot: b.slot, member_ids: ['m1'], code: 'no_candidates', message: 'нет' }] };
     const next = applyMenuOp(withNote, { op: 'move', from: { date: a.date, slot: a.slot }, to: { date: b.date, slot: b.slot } }, { catalog: cat, members });
     expect(next.unfilled).toEqual([{ date: a.date, slot: a.slot, member_ids: ['m1'], code: 'no_candidates', message: 'нет' }]);
+  });
+
+  it('editing a saved menu keeps working after a household member is removed', () => {
+    const cat = catalog();
+    const members = simple();
+    const menu = generateMenu(request({ days: 2, members }), cat).menu;
+    const [kept] = members;
+    if (!kept) throw new Error('expected member');
+    const lunch = menu.meals.find((m) => m.slot === 'lunch')!;
+    const item = lunch.items[0]!;
+    const next = applyMenuOp(menu, { op: 'replace', item_id: item.id, recipe_id: null }, { catalog: cat, members: [kept] });
+    expect(next.revision).toBe(menu.revision + 1);
+    expect(menuViolations(next, cat, [kept]).some((e) => e.includes('неизвестного участника'))).toBe(true);
+    expect(menuViolations(next, cat, [kept], { allowRemovedMembers: true })).toEqual([]);
   });
 });

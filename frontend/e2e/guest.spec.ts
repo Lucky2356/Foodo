@@ -14,6 +14,10 @@ test.describe('guest mode (static site, no server)', () => {
     await page.getByRole('link', { name: 'Покупки' }).last().click();
     await expect(page.getByRole('heading', { name: 'Покупки' })).toBeVisible();
     await noHorizontalScroll(page);
+    const firstCheck = page.locator('.shop-line input[type="checkbox"]:not(:disabled)').first();
+    await firstCheck.click();
+    await expect(firstCheck).toBeChecked();
+    await expect(page.getByText(/изменился в другой вкладке/i)).toHaveCount(0);
     const items = await page.locator('.shop-name').allInnerTexts();
     expect(items.join(' ')).not.toMatch(/Рис белый|Макароны|Спагетти|Яичная лапша/);
     for (const path of ['#/recipes', '#/profile', '#/pantry', '#/habits', '#/settings/menu', '#/settings/kitchen', '#/settings/food', '#/settings/shopping', '#/settings/look', '#/cooking', '#/account', '#/about']) {
@@ -21,6 +25,19 @@ test.describe('guest mode (static site, no server)', () => {
       await page.waitForTimeout(300);
       await noHorizontalScroll(page);
     }
+  });
+
+  test('recipe editor keeps 0,5 typed character by character in ingredient quantity', async ({ page }) => {
+    await page.goto('./#/recipes/new');
+    await expect(page.getByRole('heading', { level: 1, name: 'Новый рецепт' })).toBeVisible();
+    const picker = page.getByRole('combobox', { name: 'Добавить ингредиент' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await page.getByRole('option', { name: /Картофель/ }).first().click();
+    const qtyInput = page.locator('input[aria-label^="Количество:"]').first();
+    await qtyInput.click();
+    await qtyInput.pressSequentially('0,5');
+    await expect(qtyInput).toHaveValue('0,5');
   });
 
   test('«О сервисе» shows the author and the source link the licence requires (NOTICE.md)', async ({ page }) => {

@@ -789,8 +789,9 @@ def _attempts_for(days: int) -> int:
     return 3
 
 
-def menu_violations(menu: JSON, catalog: Catalog, members: list[JSON]) -> list[str]:
+def menu_violations(menu: JSON, catalog: Catalog, members: list[JSON], *, allow_removed_members: bool = False) -> list[str]:
     by_id = {m["id"]: m for m in members}
+    known_ids = set(menu["member_ids"])
     batches = {b["id"]: b for b in menu["batches"]}
     errors: list[str] = []
     for meal in menu["meals"]:
@@ -803,6 +804,8 @@ def menu_violations(menu: JSON, catalog: Catalog, members: list[JSON]) -> list[s
             for member_id in item["portions"]:
                 member = by_id.get(member_id)
                 if member is None:
+                    if allow_removed_members and member_id in known_ids:
+                        continue
                     errors.append(f"{meal['date']}: порция для неизвестного участника.")
                     continue
                 if recipe_violations(catalog, recipe, effective_restrictions(catalog, member)):

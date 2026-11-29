@@ -48,11 +48,19 @@ export default function ShoppingPage() {
   const [exporting, setExporting] = useState<string | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const seenSent = useRef<string | null>(null);
+  const viewRef = useRef<ShoppingView | null>(null);
+  viewRef.current = view;
+  const seenSync = useRef<Promise<void> | null>(null);
+  const userEdited = useRef(false);
+  const patchChain = useRef(Promise.resolve());
 
   const load = async () => {
     if (!record) return;
     try {
-      setView(await gateway.getShopping(record.id));
+      const next = await gateway.getShopping(record.id);
+      userEdited.current = false;
+      viewRef.current = next;
+      setView(next);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось загрузить список.');
@@ -60,6 +68,7 @@ export default function ShoppingPage() {
   };
 
   useEffect(() => {
+    seenSync.current = null;
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record?.id, record?.revision, gateway]);
@@ -75,32 +84,62 @@ export default function ShoppingPage() {
     const seen: Record<string, number> = {};
     for (const l of view.lines) seen[l.id] = l.to_buy;
     const same = Object.keys(seen).length === Object.keys(view.state.seen).length && Object.entries(seen).every(([k, v]) => view.state.seen[k] === v);
-    if (!same) void gateway.patchShopping(record.id, { seen }, null).catch(() => undefined);
+    if (!same) {
+      const sync = gateway
+        .patchShopping(record.id, { seen }, view.shopping_revision)
+        .then((updated) => {
+          const cur = viewRef.current;
+          if (!userEdited.current && (!cur || updated.shopping_revision >= cur.shopping_revision)) {
+            viewRef.current = updated;
+            setView(updated);
+          } else if (cur && updated.shopping_revision > cur.shopping_revision) {
+            viewRef.current = { ...cur, shopping_revision: updated.shopping_revision, state: { ...cur.state, seen: updated.state.seen } };
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (seenSync.current === sync) seenSync.current = null;
+        });
+      seenSync.current = sync;
+    }
   }, [view, record, gateway]);
 
   const acknowledgeChanges = () => {
     if (!view) return;
     const seen: Record<string, number> = {};
     for (const l of view.lines) seen[l.id] = l.to_buy;
-    void patch({ seen }, (v) => ({ ...v, lines: v.lines.map((l) => ({ ...l, changed: false })) }));
+    patch({ seen }, (v) => ({ ...v, lines: v.lines.map((l) => ({ ...l, changed: false })) }));
   };
 
-  const patch = async (p: Partial<ShoppingView['state']>, optimistic?: (v: ShoppingView) => ShoppingView) => {
-    if (!record || !view) return;
-    if (optimistic) setView(optimistic(view));
-    try {
-      setView(await gateway.patchShopping(record.id, p, view.shopping_revision));
-    } catch (e) {
-      reportError(e);
-      void load();
+  const patch = (p: Partial<ShoppingView['state']>, optimistic?: (v: ShoppingView) => ShoppingView) => {
+    if (!record || !viewRef.current) return;
+    userEdited.current = true;
+    if (optimistic) {
+      const opt = optimistic(viewRef.current);
+      viewRef.current = opt;
+      setView(opt);
     }
+    const nextRun = patchChain.current.then(async () => {
+      if (seenSync.current) await seenSync.current;
+      const current = viewRef.current;
+      if (!record || !current) return;
+      try {
+        const saved = await gateway.patchShopping(record.id, p, current.shopping_revision);
+        viewRef.current = saved;
+        setView(saved);
+      } catch (e) {
+        reportError(e);
+        await load();
+      }
+    });
+    patchChain.current = nextRun.catch(() => undefined);
   };
 
   const toggle = (id: string, field: 'purchased' | 'at_home') => {
     if (!view) return;
     const current = view.state.marks[id] ?? {};
     const next = { ...current, [field]: !current[field] };
-    void patch({ marks: { [id]: next } }, (v) => ({
+    patch({ marks: { [id]: next } }, (v) => ({
       ...v,
       lines: v.lines.map((l) => (l.id === id ? { ...l, [field]: !l[field] } : l)),
       manual_lines: v.manual_lines.map((l) => (l.id === id ? { ...l, [field]: !l[field] } : l)),
@@ -112,19 +151,19 @@ export default function ShoppingPage() {
     if (!name || !view) return;
     const line: ManualLine = { id: `manual:${newId('line')}`, name, qty: null, unit: null, department: 'Другое', price_kop: null };
     setNewItem('');
-    void patch({ manual_lines: [...view.state.manual_lines, line] });
+    patch({ manual_lines: [...view.state.manual_lines, line] });
   };
 
   const saveManual = (line: ManualLine) => {
     if (!view) return;
     setEditing(null);
-    void patch({ manual_lines: view.state.manual_lines.map((l) => (l.id === line.id ? line : l)) });
+    patch({ manual_lines: view.state.manual_lines.map((l) => (l.id === line.id ? line : l)) });
   };
 
   const removeManual = (id: string) => {
     if (!view) return;
     const before = view.state.manual_lines;
-    void patch({ manual_lines: before.filter((l) => l.id !== id) });
+    patch({ manual_lines: before.filter((l) => l.id !== id) });
     toast('Строка удалена', { undo: () => patch({ manual_lines: before }) });
   };
 
