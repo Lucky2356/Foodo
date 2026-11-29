@@ -143,6 +143,29 @@ describe('guest storage', () => {
     }
   });
 
+  it('transferPurchases + cook preserves prior pantry stock and respects remaining transferred quantity (P1)', async () => {
+    const g = gateway();
+    await g.addMember({ name: 'Аня' });
+    await g.updateHousehold({ settings: { ...(await g.getHousehold()).settings, slots: ['lunch', 'dinner'] } });
+    const record = await g.generateMenu({ start_date: '2026-10-19', days: 1, seed: 1 });
+    const target = (await g.getShopping(record.id)).lines.find((l) => l.convertible && l.unit === 'g' && l.needed > 20)!;
+    const homeBefore = 10;
+    await g.addPantry({ product_id: target.product_id, qty: homeBefore, unit: 'g', location: null, expires: null });
+    const before = (await g.getShopping(record.id)).lines.find((l) => l.id === target.id)!;
+    expect(before.from_pantry).toBeCloseTo(homeBefore, 6);
+
+    const res = await g.transferPurchases(record.id, [target.id]);
+    expect(res.added).toEqual([target.id]);
+    const afterTransfer = (await g.getShopping(record.id)).lines.find((l) => l.id === target.id)!;
+    expect(afterTransfer.from_pantry).toBeCloseTo(homeBefore, 6);
+    expect(afterTransfer.transferred).toBe(true);
+
+    const pantryAfterTransfer = (await g.listPantry()).find((p) => p.product_id === target.product_id)!.qty;
+    for (const b of record.menu.batches) await g.cook(record.id, b.id);
+    const pantryAfterCook = (await g.listPantry()).find((p) => p.product_id === target.product_id)?.qty ?? 0;
+    expect(pantryAfterCook).toBeCloseTo(Math.max(0, pantryAfterTransfer - target.needed), 6);
+  });
+
   it('never sends profiles or restrictions to the network while planning (check 18)', async () => {
     const calls: { url: string; body: unknown }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {

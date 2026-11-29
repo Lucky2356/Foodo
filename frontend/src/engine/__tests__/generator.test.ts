@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateMenu, menuViolations, rankCandidates } from '../generator';
+import { DEFAULT_SETTINGS, generateMenu, menuViolations, rankCandidates } from '../generator';
 import { applyMenuOp } from '../menuOps';
 import { productClosure } from '../catalog';
 import { computeShopping, emptyShoppingState } from '../shopping';
@@ -647,10 +647,76 @@ describe('menu quality and edits (round 2)', () => {
     const members = simple();
     const menu = generateMenu(request({ days: 2, members }), cat).menu;
     const a = menu.meals[0]!;
-    const b = menu.meals[3]!;
+    const b = menu.meals[4]!;
     const withNote = { ...menu, unfilled: [{ date: b.date, slot: b.slot, member_ids: ['m1'], code: 'no_candidates', message: 'нет' }] };
     const next = applyMenuOp(withNote, { op: 'move', from: { date: a.date, slot: a.slot }, to: { date: b.date, slot: b.slot } }, { catalog: cat, members });
     expect(next.unfilled).toEqual([{ date: a.date, slot: a.slot, member_ids: ['m1'], code: 'no_candidates', message: 'нет' }]);
+  });
+
+  it('move validates slot, container and main course rules and retargets cook_date on multi-day batches (P1)', () => {
+    const cat = catalog();
+    const members = [member()];
+    // Soup at lunch moved into breakfast is rejected by meal_types.
+    let menu = generateMenu(request({ days: 2, members, slots: ['breakfast', 'lunch'] }), cat).menu;
+    const b1 = menu.meals.find((m) => m.date === '2026-10-19' && m.slot === 'breakfast')!;
+    const l1 = menu.meals.find((m) => m.date === '2026-10-19' && m.slot === 'lunch')!;
+    menu = applyMenuOp(menu, { op: 'replace', item_id: l1.items[0]!.id, recipe_id: 'borshch-s-govyadinoy' }, { catalog: cat, members });
+    expect(() => applyMenuOp(menu, { op: 'move', from: { date: l1.date, slot: 'lunch' }, to: { date: b1.date, slot: 'breakfast' } }, { catalog: cat, members })).toThrow(/не подходит/);
+
+    // Non-container dish cannot be moved into a container lunch day (Monday = 1).
+    const cReq = request({ start_date: '2026-10-19', days: 2, members, slots: ['lunch', 'dinner'], settings: settings({ container_days: [1] }) });
+    let cMenu = generateMenu(cReq, cat).menu;
+    const cLunch = cMenu.meals.find((m) => m.date === '2026-10-19' && m.slot === 'lunch')!;
+    const cDinner = cMenu.meals.find((m) => m.date === '2026-10-19' && m.slot === 'dinner')!;
+    cMenu = applyMenuOp(cMenu, { op: 'replace', item_id: cDinner.items[0]!.id, recipe_id: 'borshch-s-govyadinoy' }, { catalog: cat, members });
+    expect(() => applyMenuOp(cMenu, { op: 'move', from: { date: cDinner.date, slot: 'dinner' }, to: { date: cLunch.date, slot: 'lunch' } }, { catalog: cat, members })).toThrow(/контейнер/);
+
+    // Moving one meal of a 2-day batch retargets cook_date to the earliest remaining meal.
+    const batchMenu = generateMenu(
+      request({
+        start_date: '2026-10-19',
+        days: 2,
+        members,
+        slots: ['lunch', 'dinner'],
+        settings: settings({ repeat: { mode: 'batch', max_uses: 2, min_gap_days: 0, cook_days: [1], batch_days: 2, batch_slots: ['lunch'] } }),
+      }),
+      cat,
+    ).menu;
+    const moved = applyMenuOp(batchMenu, { op: 'move', from: { date: '2026-10-19', slot: 'lunch' }, to: { date: '2026-10-20', slot: 'dinner' } }, { catalog: cat, members });
+    const retargeted = moved.batches.find((b) => b.id === batchMenu.meals.find((m) => m.date === '2026-10-19' && m.slot === 'lunch')!.items[0]!.batch_id)!;
+    expect(retargeted.cook_date).toBe('2026-10-20');
+  });
+
+  it('DEFAULT_SETTINGS omits max_total_min_weekend so weekends inherit weekday limits, and pinned multi-day batches stay merged (P1)', () => {
+    expect('max_total_min_weekend' in DEFAULT_SETTINGS).toBe(false);
+    const cat = catalog();
+    const members = [member()];
+    const batchReq = request({
+      days: 2,
+      members,
+      slots: ['lunch'],
+      settings: settings({ repeat: { mode: 'batch', max_uses: 2, min_gap_days: 0, cook_days: [1], batch_days: 2, batch_slots: ['lunch'] } }),
+    });
+    let menu = generateMenu(batchReq, cat).menu;
+    expect(menu.batches).toHaveLength(1);
+    for (const meal of menu.meals) {
+      menu = applyMenuOp(menu, { op: 'pin', item_id: meal.items[0]!.id, pinned: true }, { catalog: cat, members });
+    }
+    const regenerated = applyMenuOp(menu, { op: 'regenerate', seed: 12 }, { catalog: cat, members });
+    expect(regenerated.batches).toHaveLength(1);
+
+    // Pinned oven dish with empty equipment on regenerate is flagged as a conflict rather than silently kept valid.
+    const ovenCat = miniCatalog(
+      [
+        recipe({ id: 'oven-only', methods: [{ id: 'oven', name: 'Духовка', equipment: ['oven'], active_min: 10, total_min: 30, steps: ['1', '2'] }], ingredients: [{ product: 'p', qty: 100, unit: 'g' }] }),
+        recipe({ id: 'raw-only', methods: [{ id: 'raw', name: 'Без плиты', equipment: [], active_min: 5, total_min: 5, steps: ['1', '2'] }], ingredients: [{ product: 'p', qty: 100, unit: 'g' }] }),
+      ],
+      [product({ id: 'p' })],
+    );
+    const mOven = generateMenu(request({ days: 1, members, slots: ['lunch'], settings: settings({ equipment: ['oven'] }) }), ovenCat).menu;
+    const pinnedOven = applyMenuOp(mOven, { op: 'pin', item_id: mOven.meals[0]!.items[0]!.id, pinned: true }, { catalog: ovenCat, members });
+    const afterEquip = applyMenuOp(pinnedOven, { op: 'regenerate', seed: 2 }, { catalog: ovenCat, members, settings: settings({ equipment: [] }) });
+    expect(afterEquip.conflicts.some((c) => c.code === 'pin_unusable' || c.code === 'pin_conflict' || /техник/i.test(c.message))).toBe(true);
   });
 
   it('editing a saved menu keeps working after a household member is removed', () => {

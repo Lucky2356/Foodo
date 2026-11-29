@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from unittest import mock
 
 import pytest
+from django.conf import settings
 
 from geo.models import City, StoreChain
 from prices.models import PriceObservation
 from prices.services import import_observations, merge_price_sources, public_prices
 
-from .conftest import add_member, household_id
+from .conftest import add_member, household_id, make_client
 
 pytestmark = pytest.mark.django_db
 
@@ -50,6 +51,11 @@ def test_public_prices_priority_and_idempotent_import() -> None:
         [{"product_id": "unknown", "region": "Нигде", "price_kop": 1, "package_size": 1, "package_unit": "kg", "observed_on": today}], "rosstat"
     )
     assert bad["errors"] and bad["created"] == 0
+    future = (date.today() + timedelta(days=5)).isoformat()
+    too_new = import_observations(
+        [{"product_id": "potato", "region": city.region, "price_kop": 4500, "package_size": 1, "package_unit": "kg", "observed_on": future}], "rosstat"
+    )
+    assert too_new["errors"] and too_new["created"] == 0
     own = [{"product_id": "potato", "price_kop": 7000, "package_size": 1, "package_unit": "kg", "date": "2026-01-01", "kind": "manual"}]
     merged = {e["product_id"]: e for e in merge_price_sources(own, list(entries.values()))}
     assert merged["potato"]["price_kop"] == 7000  # own price wins even if older
@@ -80,6 +86,9 @@ def test_rosstat_city_average_beats_the_regional_one() -> None:
 
 def test_shared_prices_become_a_community_median(alice: Any, bob: Any) -> None:
     city = kazan()
+    pyaterochka = StoreChain.objects.get(pk="pyaterochka")
+    carol = make_client("carol@example.com")
+    # Two contributors are below the k=3 privacy threshold and stay unpublished.
     for (client, user), price in ((alice, 8000), (bob, 10000)):
         hid = household_id(user)
         client.patch(f"/api/households/{hid}/", {"city_id": city.id, "store_chain_id": "pyaterochka", "share_prices": True}, format="json")
@@ -89,13 +98,39 @@ def test_shared_prices_become_a_community_median(alice: Any, bob: Any) -> None:
             format="json",
         )
         assert r.json()["shared"] == 1
+    assert not any(e["product_id"] == "carrot" and e["kind"] == "community" for e in public_prices(city, pyaterochka))
+
+    # A third unique contributor publishes the median.
+    c_client, c_user = carol
+    c_hid = household_id(c_user)
+    c_client.patch(f"/api/households/{c_hid}/", {"city_id": city.id, "store_chain_id": "pyaterochka", "share_prices": True}, format="json")
+    assert (
+        c_client.post(
+            f"/api/households/{c_hid}/prices/",
+            {"product_id": "carrot", "price_kop": 9000, "package_size": 1, "package_unit": "kg", "date": date.today().isoformat()},
+            format="json",
+        ).json()["shared"]
+        == 1
+    )
     obs = PriceObservation.objects.filter(kind="community", product_id="carrot")
-    assert obs.count() == 2 and all(len(o.contributor_hash) == 64 for o in obs)
-    entry = next(e for e in public_prices(city, StoreChain.objects.get(pk="pyaterochka")) if e["product_id"] == "carrot")
-    assert entry["kind"] == "community" and entry["price_kop"] == 9000 and entry["observations"] == 2
-    # Not shared without consent.
+    assert obs.count() == 3 and all(len(o.contributor_hash) == 64 for o in obs)
+    entry = next(e for e in public_prices(city, pyaterochka) if e["product_id"] == "carrot")
+    assert entry["kind"] == "community" and entry["price_kop"] == 9000 and entry["observations"] == 3
+
+    # Not shared without consent; future dates are refused.
     client, user = alice
     hid = household_id(user)
+    future = (date.today() + timedelta(days=5)).isoformat()
+    assert (
+        client.post(
+            f"/api/households/{hid}/prices/",
+            {"product_id": "onion", "price_kop": 5000, "package_size": 1, "package_unit": "kg", "date": future},
+            format="json",
+        ).status_code
+        == 400
+    )
+    assert client.post(f"/api/households/{hid}/prices/", [], format="json").status_code == 400
+    assert settings.REST_FRAMEWORK["NUM_PROXIES"] == 0
     client.patch(f"/api/households/{hid}/", {"share_prices": False}, format="json")
     assert (
         client.post(
