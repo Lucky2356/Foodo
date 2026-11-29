@@ -12,7 +12,7 @@ import type { Catalog, Member, Menu, MenuBatch, MenuItem, MenuMeal, PlanRequest,
 export type MenuOp =
   /** avoid: dishes already offered for this meal, so repeated «Заменить» walks the list instead of
    *  bouncing between two dishes; when every candidate was offered, the list starts over. */
-  | { op: 'replace'; item_id: string; recipe_id: string | null; method_id?: string | null; avoid?: string[] }
+  | { op: 'replace'; item_id: string; recipe_id: string | null; method_id?: string | null; avoid?: string[]; portions?: Record<string, number>; batch_id?: string | null }
   | { op: 'set_portion'; item_id: string; member_id: string; portion: number }
   | { op: 'move'; from: { date: string; slot: string }; to: { date: string; slot: string } }
   | { op: 'pin'; item_id: string; pinned: boolean }
@@ -101,6 +101,16 @@ function memberMap(members: Member[]): Map<string, Member> {
   return new Map(members.map((m) => [m.id, m]));
 }
 
+function applyGivenPortions(target: Record<string, number>, people: Member[], givenMap: Record<string, number> | undefined): void {
+  if (!givenMap) return;
+  for (const m of people) {
+    const given = givenMap[m.id];
+    if (given === undefined) continue;
+    if (!(given >= 0.25 && given <= 3)) throw new EngineError('invalid_portion', 'Порция должна быть от 0,25 до 3 стандартных порций.');
+    target[m.id] = given;
+  }
+}
+
 /**
  * Validates a dish chosen by hand for the given people and meal: restrictions, spice, equipment,
  * skill, the meal it suits and the «different dishes every day» mode. `keepBatch` is the batch the
@@ -147,13 +157,13 @@ function checkManualChoice(
   return { recipe, method };
 }
 
-function newBatchFor(menu: Menu, catalog: Catalog, recipeId: string, methodId: string, date: string, slot: string): MenuBatch {
+function newBatchFor(menu: Menu, catalog: Catalog, recipeId: string, methodId: string, date: string, slot: string, preferredId?: string | null): MenuBatch {
   const recipe = catalog.recipes[recipeId];
   if (!recipe) throw new EngineError('recipe_not_found', 'Рецепт не найден.');
+  const canReuse = Boolean(preferredId && /^b[A-Za-z0-9._-]{1,40}$/.test(preferredId) && !menu.batches.some((b) => b.id === preferredId));
   const batch: MenuBatch = {
-    // Batch ids are never reused within a menu: a «приготовлено» mark stored by batch id must not
-    // move to another dish. The prefix carries the revision this edit creates.
-    id: nextId(`b${menu.revision + 1}.`, menu.batches.map((b) => b.id)),
+    // Batch ids are never reused within a menu unless explicitly restoring a removed/replaced batch on Undo.
+    id: canReuse ? (preferredId as string) : nextId(`b${menu.revision + 1}.`, menu.batches.map((b) => b.id)),
     recipe_id: recipeId,
     recipe_version: recipe.version,
     method_id: methodId,
@@ -203,11 +213,15 @@ export function applyMenuOp(menu: Menu, op: MenuOp, ctx: OpContext): Menu {
         methodId = pick.method_id;
       }
       const { method } = checkManualChoice(next, ctx.catalog, recipeId, methodId, people, meal.slot, current.id);
-      const batch = newBatchFor(next, ctx.catalog, recipeId, method.id, meal.date, meal.slot);
+      const batch = newBatchFor(next, ctx.catalog, recipeId, method.id, meal.date, meal.slot, op.batch_id);
       item.batch_id = batch.id;
-      // A calorie target is met by the portion size, which depends on the dish: recompute it.
-      const fresh = memberPortions(planRequestFromMenu(next, ctx, next.seed), ctx.catalog, people, recipeId, meal.slot);
-      for (const m of people) if (m.portion_mode === 'target' && m.kcal_target) item.portions[m.id] = fresh[m.id] as number;
+      if (op.portions) {
+        applyGivenPortions(item.portions, people, op.portions);
+      } else {
+        // A calorie target is met by the portion size, which depends on the dish: recompute it.
+        const fresh = memberPortions(planRequestFromMenu(next, ctx, next.seed), ctx.catalog, people, recipeId, meal.slot);
+        for (const m of people) if (m.portion_mode === 'target' && m.kcal_target) item.portions[m.id] = fresh[m.id] as number;
+      }
       break;
     }
     case 'set_portion': {
@@ -293,14 +307,9 @@ export function applyMenuOp(menu: Menu, op: MenuOp, ctx: OpContext): Menu {
       // A batch still eaten elsewhere (a removed meal of a shared batch) is joined again, not cooked twice.
       const existing = op.batch_id ? next.batches.find((b) => b.id === op.batch_id && b.recipe_id === op.recipe_id && b.cook_date <= meal.date) : undefined;
       const { method } = checkManualChoice(next, ctx.catalog, op.recipe_id, op.method_id, people, meal.slot, existing?.id ?? null);
-      const batch = existing ?? newBatchFor(next, ctx.catalog, op.recipe_id, method.id, meal.date, meal.slot);
+      const batch = existing ?? newBatchFor(next, ctx.catalog, op.recipe_id, method.id, meal.date, meal.slot, op.batch_id);
       const portions = memberPortions(planRequestFromMenu(next, ctx, next.seed), ctx.catalog, people, op.recipe_id, meal.slot);
-      for (const m of people) {
-        const given = op.portions?.[m.id];
-        if (given === undefined) continue;
-        if (!(given >= 0.25 && given <= 3)) throw new EngineError('invalid_portion', 'Порция должна быть от 0,25 до 3 стандартных порций.');
-        portions[m.id] = given;
-      }
+      applyGivenPortions(portions, people, op.portions);
       meal.items.push({ id: nextId('i', allItems(next).map((x) => x.item.id)), batch_id: batch.id, portions, pinned: op.pinned === true, alternative_for: null });
       next.unfilled = next.unfilled.filter((u) => !(u.date === meal.date && u.slot === meal.slot));
       break;
