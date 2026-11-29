@@ -154,15 +154,15 @@ def test_purchase_transfer_top_up_and_cook_preserves_home_stock(alice: Any) -> N
     client, user = alice
     hid = household_id(user)
     anya = add_member(client, hid)
-    client.patch(f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 5, "plan": {"repeat": {"mode": "allow", "min_gap_days": 0}}}}, format="json")
+    client.patch(
+        f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 5, "plan": {"repeat": {"mode": "allow", "min_gap_days": 0}}}}, format="json"
+    )
     menu = client.post(f"/api/households/{hid}/menus/", {"start_date": "2026-10-19", "seed": 1}, format="json").json()
     mid = menu["id"]
     first_batch = menu["menu"]["batches"][0]
     lines = client.get(f"/api/households/{hid}/menus/{mid}/shopping/").json()["lines"]
     target = next(
-        ln
-        for ln in lines
-        if ln["convertible"] and ln["unit"] == "g" and ln["needed"] > 20 and any(s["batch_id"] == first_batch["id"] for s in ln["sources"])
+        ln for ln in lines if ln["convertible"] and ln["unit"] == "g" and ln["needed"] > 20 and any(s["batch_id"] == first_batch["id"] for s in ln["sources"])
     )
     home_before = 10.0
     client.post(f"/api/households/{hid}/pantry/", {"product_id": target["product_id"], "qty": home_before}, format="json")
