@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import secrets
 from datetime import date, datetime
 from typing import Any
@@ -12,7 +13,9 @@ from django.utils import timezone
 from catalog.services import engine_catalog
 from common.errors import ApiError
 from engine import apply_menu_op, compute_shopping, empty_shopping_state, generate_menu, menu_report, pantry_after_cooking
+from engine.basics import clean_qty
 from engine.catalog import Catalog
+from engine.units import to_base
 from prices.services import merge_price_sources, public_prices
 
 from .models import CookConfirmation, Household, Member, Menu, PantryItem, PriceEntry, PurchaseTransfer
@@ -171,15 +174,18 @@ def shopping_for(h: Household, menu: Menu) -> JSON:
     transfers = list(menu.purchase_transfers.values_list("line_id", "qty"))
     # What this menu bought and moved to the pantry is not «already at home» for its own list.
     bought: dict[str, float] = {}
+    qty_by_line: dict[str, float] = {}
     for line_id, qty in transfers:
+        qty_by_line[line_id] = qty
         product_id = line_id.split(":")[1] if line_id.startswith("auto:") else None
-        if product_id:
+        if product_id and qty > 0:
             bought[product_id] = bought.get(product_id, 0) + qty
     cooked = list(menu.cook_confirmations.values_list("batch_id", flat=True))
     result = compute_shopping(menu.data, catalog, pantry_json(h), price_profile(h), state, household_settings(h)["plan"]["budget"], bought, cooked)
-    transferred = {line_id for line_id, _ in transfers}
     for line in result["lines"]:
-        line["transferred"] = line["id"] in transferred
+        effective = 0 if line["at_home"] else line["to_buy"]
+        moved = qty_by_line.get(line["id"], 0.0)
+        line["transferred"] = moved > 1e-6 and moved >= effective - 1e-6
     return {**result, "state": state, "shopping_revision": menu.shopping_revision}
 
 
@@ -225,7 +231,7 @@ def merge_shopping_patch(state: JSON, patch: JSON) -> JSON:
                 raise ApiError("validation_error", "Ручная строка: id «manual:…» и название обязательны.")
             price = ln.get("price_kop")
             qty = ln.get("qty")
-            if qty is not None and (not isinstance(qty, (int, float)) or isinstance(qty, bool) or not 0 < qty <= 100000):
+            if qty is not None and (not isinstance(qty, (int, float)) or isinstance(qty, bool) or not math.isfinite(qty) or not 0 < qty <= 100000):
                 raise ApiError("validation_error", "Ручная строка: количество — число больше нуля или пусто.")
             if price is not None and (not isinstance(price, int) or isinstance(price, bool) or not 0 <= price <= 100_000_000):
                 raise ApiError("validation_error", "Ручная строка: цена — сумма в копейках, 0 или больше, или пусто.")
@@ -243,7 +249,11 @@ def merge_shopping_patch(state: JSON, patch: JSON) -> JSON:
     if "seen" in patch:
         seen = patch["seen"]
         if isinstance(seen, dict):
-            state["seen"] = {str(k)[:120]: float(v) for k, v in list(seen.items())[:2000] if isinstance(v, (int, float))}
+            state["seen"] = {
+                str(k)[:120]: float(v)
+                for k, v in list(seen.items())[:2000]
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            }
     return state
 
 
@@ -257,19 +267,27 @@ def confirm_cooking(h: Household, menu_id: Any, batch_id: str) -> tuple[CookConf
         return existing, False
     if not any(b["id"] == batch_id for b in menu.data["batches"]):
         raise ApiError("batch_not_found", "Партия не найдена в меню.", 404)
+    catalog = engine_catalog(h.id)
     items = list(PantryItem.objects.select_for_update().filter(household=h).order_by("created_at", "id"))
-    pantry = [
-        {
-            "id": p.id,
-            "product_id": p.product_id,
-            "qty": p.qty,
-            "unit": p.unit,
-            "location": p.location or None,
-            "expires": p.expires.isoformat() if p.expires else None,
-        }
-        for p in items
-    ]
-    new_pantry, allocations = pantry_after_cooking(menu.data, engine_catalog(h.id), pantry, batch_id)
+    before_by_product: dict[str, float] = {}
+    pantry = []
+    for p in items:
+        product = catalog.products.get(p.product_id)
+        if product is not None and p.qty > 0:
+            base = to_base(product, p.qty, p.unit)
+            if base is not None:
+                before_by_product[p.product_id] = before_by_product.get(p.product_id, 0.0) + base
+        pantry.append(
+            {
+                "id": p.id,
+                "product_id": p.product_id,
+                "qty": p.qty,
+                "unit": p.unit,
+                "location": p.location or None,
+                "expires": p.expires.isoformat() if p.expires else None,
+            }
+        )
+    new_pantry, allocations = pantry_after_cooking(menu.data, catalog, pantry, batch_id)
     left = {p["id"]: p for p in new_pantry}
     for item in items:
         if item.id not in left:
@@ -278,6 +296,25 @@ def confirm_cooking(h: Household, menu_id: Any, batch_id: str) -> tuple[CookConf
             item.qty = left[item.id]["qty"]
             item.unit = left[item.id]["unit"]
             item.save(update_fields=["qty", "unit", "updated_at"])
+    used_by_product: dict[str, float] = {}
+    for a in allocations:
+        used_by_product[a["product_id"]] = used_by_product.get(a["product_id"], 0.0) + a["qty"]
+    transfers = list(PurchaseTransfer.objects.select_for_update().filter(menu=menu))
+    for pid, used in used_by_product.items():
+        prefix = f"auto:{pid}:"
+        matching = [t for t in transfers if t.line_id.startswith(prefix) and t.qty > 1e-6]
+        total_transferred = sum(t.qty for t in matching)
+        if total_transferred <= 1e-6:
+            continue
+        home_before = max(0.0, before_by_product.get(pid, 0.0) - total_transferred)
+        reduce_by = min(total_transferred, max(0.0, used - home_before))
+        for t in matching:
+            if reduce_by <= 1e-6:
+                break
+            take = min(t.qty, reduce_by)
+            t.qty = clean_qty(t.qty - take)
+            t.save(update_fields=["qty"])
+            reduce_by = clean_qty(reduce_by - take)
     try:
         with transaction.atomic():
             confirmation = CookConfirmation.objects.create(menu=menu, batch_id=batch_id, allocations=allocations)
@@ -288,22 +325,41 @@ def confirm_cooking(h: Household, menu_id: Any, batch_id: str) -> tuple[CookConf
 
 @transaction.atomic
 def transfer_purchases(h: Household, menu_id: Any, line_ids: list[str]) -> JSON:
-    """Adds purchased quantities (whole packages) to the pantry once per shopping line."""
+    """Adds purchased quantities (whole packages) to the pantry, including top-ups after menu edits."""
     menu = Menu.objects.select_for_update().get(pk=menu_id, household=h)
     shopping = shopping_for(h, menu)
+    catalog = engine_catalog(h.id)
     by_id = {ln["id"]: ln for ln in shopping["lines"]}
-    done = set(menu.purchase_transfers.values_list("line_id", flat=True))
+    existing_transfers = {t.line_id: t for t in PurchaseTransfer.objects.select_for_update().filter(menu=menu)}
     added, skipped = [], []
     for line_id in line_ids:
         line = by_id.get(line_id)
-        if line is None or line_id in done or not line["convertible"] or line["buy_qty"] <= 0:
+        existing = existing_transfers.get(line_id)
+        prev = existing.qty if existing is not None else 0.0
+        effective = (0 if line["at_home"] else line["to_buy"]) if line else 0.0
+        shortfall = clean_qty(effective - prev)
+        if line is None or not line["convertible"] or shortfall <= 1e-6:
             skipped.append(line_id)
             continue
+        transfer_qty = line["buy_qty"] if prev == 0 else shortfall
+        if prev > 0 and line["package"]:
+            pkg = line["package"]
+            product = catalog.products.get(line["product_id"])
+            pkg_base = clean_qty(line["buy_qty"] / pkg["count"]) if pkg["count"] > 0 else (to_base(product, pkg["size"], pkg["unit"]) if product else None)
+            if pkg_base and pkg_base > 0:
+                transfer_qty = clean_qty(math.ceil(shortfall / pkg_base - 1e-9) * pkg_base)
+        if transfer_qty <= 1e-6:
+            skipped.append(line_id)
+            continue
+        new_total = clean_qty(prev + transfer_qty)
+        if existing is not None:
+            existing.qty = new_total
+            existing.save(update_fields=["qty"])
+        else:
+            existing_transfers[line_id] = PurchaseTransfer.objects.create(menu=menu, line_id=line_id, qty=new_total)
         # Whole packages go to the pantry: the leftover after cooking stays at home.
-        PurchaseTransfer.objects.create(menu=menu, line_id=line_id, qty=line["buy_qty"])
-        PantryItem.objects.create(household=h, product_id=line["product_id"], qty=line["buy_qty"], unit=line["unit"], location="Куплено")
+        PantryItem.objects.create(household=h, product_id=line["product_id"], qty=transfer_qty, unit=line["unit"], location="Куплено")
         added.append(line_id)
-        done.add(line_id)
     return {"added": added, "skipped": skipped}
 
 

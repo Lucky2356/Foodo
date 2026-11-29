@@ -254,7 +254,14 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
             <span className="label">В будни</span>
             <div className="chips">
               {[null, 20, 30, 45, 60, 90].map((t) => (
-                <Chip key={String(t)} on={plan.max_total_min === t} onClick={() => setPlan({ max_total_min: t })}>
+                <Chip
+                  key={String(t)}
+                  on={plan.max_total_min === t}
+                  onClick={() => {
+                    const sameWeekend = plan.max_total_min_weekend === undefined || plan.max_total_min_weekend === plan.max_total_min;
+                    setPlan(sameWeekend ? { max_total_min: t, max_total_min_weekend: t } : { max_total_min: t });
+                  }}
+                >
                   {t === null ? 'Сколько нужно' : `до ${t} мин`}
                 </Chip>
               ))}
