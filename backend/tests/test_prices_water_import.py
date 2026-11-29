@@ -130,7 +130,7 @@ def test_shared_prices_become_a_community_median(alice: Any, bob: Any) -> None:
         == 400
     )
     assert client.post(f"/api/households/{hid}/prices/", [], format="json").status_code == 400
-    assert settings.REST_FRAMEWORK["NUM_PROXIES"] == 0
+    assert settings.REST_FRAMEWORK["NUM_PROXIES"] == 1
     client.patch(f"/api/households/{hid}/", {"share_prices": False}, format="json")
     assert (
         client.post(

@@ -154,34 +154,47 @@ def test_purchase_transfer_top_up_and_cook_preserves_home_stock(alice: Any) -> N
     client, user = alice
     hid = household_id(user)
     anya = add_member(client, hid)
-    client.patch(f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 1}}, format="json")
+    client.patch(f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 5, "plan": {"repeat": {"mode": "allow", "min_gap_days": 0}}}}, format="json")
     menu = client.post(f"/api/households/{hid}/menus/", {"start_date": "2026-10-19", "seed": 1}, format="json").json()
     mid = menu["id"]
+    first_batch = menu["menu"]["batches"][0]
     lines = client.get(f"/api/households/{hid}/menus/{mid}/shopping/").json()["lines"]
-    target = next(ln for ln in lines if ln["convertible"] and ln["unit"] == "g" and ln["needed"] > 20)
+    target = next(
+        ln
+        for ln in lines
+        if ln["convertible"] and ln["unit"] == "g" and ln["needed"] > 20 and any(s["batch_id"] == first_batch["id"] for s in ln["sources"])
+    )
     home_before = 10.0
     client.post(f"/api/households/{hid}/pantry/", {"product_id": target["product_id"], "qty": home_before}, format="json")
     turl = f"/api/households/{hid}/menus/{mid}/shopping/transfer/"
     assert client.post(turl, {"line_ids": [target["id"]]}, format="json").json()["added"] == [target["id"]]
-    # Increasing the portion beyond the transferred package allows a top-up transfer.
-    item = menu["menu"]["meals"][0]["items"][0]
-    assert (
-        client.post(
+
+    # Repeat the first dish on all five lunches at double portions so demand crosses the initial package.
+    latest_menu = menu
+    for meal in menu["menu"]["meals"]:
+        item = meal["items"][0]
+        batch_rid = next(b["recipe_id"] for b in latest_menu["menu"]["batches"] if b["id"] == item["batch_id"])
+        if batch_rid != first_batch["recipe_id"]:
+            latest_menu = client.post(
+                f"/api/households/{hid}/menus/{mid}/ops/",
+                {"op": {"op": "replace", "item_id": item["id"], "recipe_id": first_batch["recipe_id"]}},
+                format="json",
+            ).json()
+        latest_menu = client.post(
             f"/api/households/{hid}/menus/{mid}/ops/",
             {"op": {"op": "set_portion", "item_id": item["id"], "member_id": anya["id"], "portion": 2}},
             format="json",
-        ).status_code
-        == 200
-    )
+        ).json()
+
     more_lines = client.get(f"/api/households/{hid}/menus/{mid}/shopping/").json()["lines"]
     grown = next(ln for ln in more_lines if ln["id"] == target["id"])
-    if grown["to_buy"] > 0:
-        res = client.post(turl, {"line_ids": [target["id"]]}, format="json").json()
-        assert target["id"] in res["added"]
-    before_cook = PantryItem.objects.filter(household_id=hid, product_id=target["product_id"]).values_list("qty", flat=True)
-    total_pantry = sum(before_cook)
-    batch_id = menu["menu"]["batches"][0]["id"]
-    assert client.post(f"/api/households/{hid}/menus/{mid}/batches/{batch_id}/cook/").status_code == 201
+    assert grown["transferred"] is False
+    res = client.post(turl, {"line_ids": [target["id"]]}, format="json").json()
+    assert res["added"] == [target["id"]]
+
+    total_pantry = sum(PantryItem.objects.filter(household_id=hid, product_id=target["product_id"]).values_list("qty", flat=True))
+    for batch in latest_menu["menu"]["batches"]:
+        assert client.post(f"/api/households/{hid}/menus/{mid}/batches/{batch['id']}/cook/").status_code == 201
     after_cook = sum(PantryItem.objects.filter(household_id=hid, product_id=target["product_id"]).values_list("qty", flat=True))
     assert after_cook == pytest.approx(max(0.0, total_pantry - grown["needed"]), rel=1e-6)
 
