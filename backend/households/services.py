@@ -250,9 +250,7 @@ def merge_shopping_patch(state: JSON, patch: JSON) -> JSON:
         seen = patch["seen"]
         if isinstance(seen, dict):
             state["seen"] = {
-                str(k)[:120]: float(v)
-                for k, v in list(seen.items())[:2000]
-                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                str(k)[:120]: float(v) for k, v in list(seen.items())[:2000] if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
             }
     return state
 

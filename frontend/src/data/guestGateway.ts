@@ -11,7 +11,7 @@ import {
   rankCandidates,
   toBase,
 } from '../engine';
-import type { Catalog, Member, PlanRequest, PriceProfile, Recipe } from '../engine';
+import type { Catalog, Member, PlanRequest, PriceProfile, Recipe, RecipeUnit } from '../engine';
 import { DEFAULT_TIMEZONE } from '../lib/config';
 import { addDaysIso, deviceTimeZone, localDate } from '../lib/dates';
 import { newId } from '../lib/format';
@@ -399,7 +399,7 @@ export class GuestGateway implements Gateway {
           line.package.count > 0
             ? cleanQty(line.buy_qty / line.package.count)
             : product
-              ? toBase(product, line.package.size, line.package.unit)
+              ? toBase(product, line.package.size, line.package.unit as RecipeUnit)
               : null;
         if (pkgBase && pkgBase > 0) transferQty = cleanQty(Math.ceil(shortfall / pkgBase - 1e-9) * pkgBase);
       }

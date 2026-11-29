@@ -165,11 +165,14 @@ def test_purchase_transfer_top_up_and_cook_preserves_home_stock(alice: Any) -> N
     assert client.post(turl, {"line_ids": [target["id"]]}, format="json").json()["added"] == [target["id"]]
     # Increasing the portion beyond the transferred package allows a top-up transfer.
     item = menu["menu"]["meals"][0]["items"][0]
-    assert client.post(
-        f"/api/households/{hid}/menus/{mid}/ops/",
-        {"op": {"op": "set_portion", "item_id": item["id"], "member_id": anya["id"], "portion": 2}},
-        format="json",
-    ).status_code == 200
+    assert (
+        client.post(
+            f"/api/households/{hid}/menus/{mid}/ops/",
+            {"op": {"op": "set_portion", "item_id": item["id"], "member_id": anya["id"], "portion": 2}},
+            format="json",
+        ).status_code
+        == 200
+    )
     more_lines = client.get(f"/api/households/{hid}/menus/{mid}/shopping/").json()["lines"]
     grown = next(ln for ln in more_lines if ln["id"] == target["id"])
     if grown["to_buy"] > 0:
@@ -272,5 +275,10 @@ def test_non_uuid_menu_id_returns_404_and_invalid_inputs_return_400(alice: Any) 
     menu = client.post(f"/api/households/{hid}/menus/", {"start_date": "2026-10-19", "seed": 2}, format="json").json()
     mid = menu["id"]
     item_id = menu["menu"]["meals"][0]["items"][0]["id"]
-    assert client.post(f"/api/households/{hid}/menus/{mid}/ops/", {"op": {"op": "pin", "item_id": item_id, "pinned": True}, "expected_revision": True}, format="json").status_code == 400
+    assert (
+        client.post(
+            f"/api/households/{hid}/menus/{mid}/ops/", {"op": {"op": "pin", "item_id": item_id, "pinned": True}, "expected_revision": True}, format="json"
+        ).status_code
+        == 400
+    )
     assert client.patch(f"/api/households/{hid}/menus/{mid}/shopping/", {"expected_revision": "abc"}, format="json").status_code == 400

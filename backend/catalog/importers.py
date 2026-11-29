@@ -89,9 +89,7 @@ def import_catalog_file(name: str, content: bytes, *, dry_run: bool) -> dict[str
         raise ValueError("В файле нет разделов products или recipes.")
 
     extra_products = (
-        {p["id"] for p in data["products"] if isinstance(p, dict) and isinstance(p.get("id"), str)}
-        if isinstance(data.get("products"), list)
-        else set()
+        {p["id"] for p in data["products"] if isinstance(p, dict) and isinstance(p.get("id"), str)} if isinstance(data.get("products"), list) else set()
     )
     if "products" in data:
         out["products"] = upsert_products(data["products"], dry_run=True).as_dict()
