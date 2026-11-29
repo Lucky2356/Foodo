@@ -1,5 +1,6 @@
 import {
   applyMenuOp,
+  cleanQty,
   computeShopping,
   DEFAULT_SETTINGS,
   emptyShoppingState,
@@ -10,7 +11,7 @@ import {
   rankCandidates,
   toBase,
 } from '../engine';
-import type { Catalog, Member, PlanRequest, PriceProfile, Recipe } from '../engine';
+import type { Catalog, Member, PlanRequest, PriceProfile, Recipe, RecipeUnit } from '../engine';
 import { DEFAULT_TIMEZONE } from '../lib/config';
 import { addDaysIso, deviceTimeZone, localDate } from '../lib/dates';
 import { newId } from '../lib/format';
@@ -330,14 +331,25 @@ export class GuestGateway implements Gateway {
     const stored = await this.stored(menuId);
     const h = await this.householdRow();
     // What this menu bought and moved to the pantry is not «already at home» for its own list.
+    const qtys = stored.transferred_qty;
     const bought: Record<string, number> = {};
-    for (const [lineId, qty] of Object.entries(stored.transferred_qty ?? {})) {
+    for (const [lineId, qty] of Object.entries(qtys ?? {})) {
       const productId = lineId.startsWith('auto:') ? lineId.split(':')[1] : undefined;
-      if (productId) bought[productId] = (bought[productId] ?? 0) + qty;
+      if (productId && qty > 0) bought[productId] = (bought[productId] ?? 0) + qty;
     }
     const list = computeShopping(stored.menu, await this.catalog(), await this.listPantry(), await this.priceProfile(), stored.shopping_state, h.settings.plan.budget, bought, stored.cooked_batches);
-    const transferred = new Set(stored.transferred_lines);
-    return { ...list, lines: list.lines.map((l) => ({ ...l, transferred: transferred.has(l.id) })), state: stored.shopping_state, shopping_revision: stored.shopping_revision };
+    const legacyDone = new Set(stored.transferred_lines);
+    return {
+      ...list,
+      lines: list.lines.map((l) => {
+        const effective = l.at_home ? 0 : l.to_buy;
+        const moved = qtys ? (qtys[l.id] ?? 0) : 0;
+        const transferred = qtys ? moved > 1e-6 && moved >= effective - 1e-6 : legacyDone.has(l.id);
+        return { ...l, transferred };
+      }),
+      state: stored.shopping_state,
+      shopping_revision: stored.shopping_revision,
+    };
   }
 
   async patchShopping(menuId: string, patch: Partial<ShoppingView['state']>, expectedRevision: number | null): Promise<ShoppingView> {
@@ -360,25 +372,45 @@ export class GuestGateway implements Gateway {
   }
 
   async transferPurchases(menuId: string, lineIds: string[]): Promise<{ added: string[]; skipped: string[] }> {
+    const catalog = await this.catalog();
     const shopping = await this.getShopping(menuId);
     const db = await this.db();
     // One read-write transaction: the transferred-lines marker and pantry rows commit together.
     const tx = db.transaction(['menus', 'pantry'], 'readwrite');
     const stored = (await tx.objectStore('menus').get(menuId)) as StoredMenu;
     const done = new Set(stored.transferred_lines);
+    const legacyOnly = stored.transferred_qty === undefined;
     const qtys = { ...(stored.transferred_qty ?? {}) };
     const added: string[] = [];
     const skipped: string[] = [];
     for (const id of lineIds) {
       const line = shopping.lines.find((l) => l.id === id);
-      if (!line || done.has(id) || !line.convertible || line.buy_qty <= 0) {
+      const prev = qtys[id] ?? 0;
+      const effective = line ? (line.at_home ? 0 : line.to_buy) : 0;
+      const shortfall = cleanQty(effective - prev);
+      if (!line || (legacyOnly && done.has(id)) || !line.convertible || shortfall <= 1e-6) {
+        skipped.push(id);
+        continue;
+      }
+      let transferQty = prev === 0 ? line.buy_qty : shortfall;
+      if (prev > 0 && line.package) {
+        const product = catalog.products[line.product_id];
+        const pkgBase =
+          line.package.count > 0
+            ? cleanQty(line.buy_qty / line.package.count)
+            : product
+              ? toBase(product, line.package.size, line.package.unit as RecipeUnit)
+              : null;
+        if (pkgBase && pkgBase > 0) transferQty = cleanQty(Math.ceil(shortfall / pkgBase - 1e-9) * pkgBase);
+      }
+      if (transferQty <= 1e-6) {
         skipped.push(id);
         continue;
       }
       // Whole packages go to the pantry: the leftover after cooking stays at home.
-      await tx.objectStore('pantry').put({ id: newId('p'), product_id: line.product_id, qty: line.buy_qty, unit: line.unit as PantryRecord['unit'], location: 'Куплено', expires: null, created_at: new Date().toISOString() });
+      await tx.objectStore('pantry').put({ id: newId('p'), product_id: line.product_id, qty: transferQty, unit: line.unit as PantryRecord['unit'], location: 'Куплено', expires: null, created_at: new Date().toISOString() });
       done.add(id);
-      qtys[id] = line.buy_qty;
+      qtys[id] = cleanQty(prev + transferQty);
       added.push(id);
     }
     await tx.objectStore('menus').put({ ...stored, transferred_lines: [...done], transferred_qty: qtys });
@@ -397,14 +429,44 @@ export class GuestGateway implements Gateway {
       return { created: false };
     }
     const pantryRows = await tx.objectStore('pantry').getAll();
-    const { pantry } = pantryAfterCooking(stored.menu, catalog, pantryRows, batchId);
+    const beforeByProduct = new Map<string, number>();
+    for (const row of pantryRows) {
+      const product = catalog.products[row.product_id];
+      if (!product || row.qty <= 0) continue;
+      const base = toBase(product, row.qty, row.unit);
+      if (base !== null) beforeByProduct.set(row.product_id, (beforeByProduct.get(row.product_id) ?? 0) + base);
+    }
+    const { pantry, allocations } = pantryAfterCooking(stored.menu, catalog, pantryRows, batchId);
     const keep = new Map(pantry.map((p) => [p.id, p]));
     for (const row of pantryRows) {
       const next = keep.get(row.id);
       if (!next) await tx.objectStore('pantry').delete(row.id);
       else if (next.qty !== row.qty || next.unit !== row.unit) await tx.objectStore('pantry').put({ ...row, qty: next.qty, unit: next.unit as PantryRecord['unit'] });
     }
-    await tx.objectStore('menus').put({ ...stored, cooked_batches: [...stored.cooked_batches, batchId] });
+    const usedByProduct = new Map<string, number>();
+    for (const a of allocations) usedByProduct.set(a.product_id, (usedByProduct.get(a.product_id) ?? 0) + a.qty);
+    const qtys = stored.transferred_qty ? { ...stored.transferred_qty } : undefined;
+    if (qtys) {
+      for (const [productId, used] of usedByProduct) {
+        const prefix = `auto:${productId}:`;
+        const entries = Object.entries(qtys).filter(([k, v]) => k.startsWith(prefix) && v > 1e-6);
+        const totalTransferred = entries.reduce((s, [, v]) => s + v, 0);
+        if (totalTransferred <= 1e-6) continue;
+        const homeBefore = Math.max(0, (beforeByProduct.get(productId) ?? 0) - totalTransferred);
+        let reduceBy = Math.min(totalTransferred, Math.max(0, used - homeBefore));
+        for (const [lineId, v] of entries) {
+          if (reduceBy <= 1e-6) break;
+          const take = Math.min(v, reduceBy);
+          qtys[lineId] = cleanQty(v - take);
+          reduceBy = cleanQty(reduceBy - take);
+        }
+      }
+    }
+    await tx.objectStore('menus').put({
+      ...stored,
+      cooked_batches: [...stored.cooked_batches, batchId],
+      ...(qtys ? { transferred_qty: qtys } : {}),
+    });
     await tx.done;
     return { created: true };
   }

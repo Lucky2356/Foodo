@@ -162,6 +162,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["common.parsers.JSONObjectParser", "rest_framework.parsers.MultiPartParser"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "common.errors.exception_handler",
+    "NUM_PROXIES": int(os.environ.get("DJANGO_NUM_PROXIES", "1" if env_bool("DJANGO_BEHIND_PROXY", True) else "0")),
     "DEFAULT_THROTTLE_RATES": {
         "anon": "300/min",
         "user": "600/min",

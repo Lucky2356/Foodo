@@ -270,6 +270,10 @@ public class FoodoUpdaterPlugin extends Plugin {
                 session.fsync(out);
             }
             if (written != update.size || !UpdatePolicy.sha256Matches(update.sha256, sha256.digest())) {
+                verifiedApk = null;
+                verifiedFor = null;
+                //noinspection ResultOfMethodCallIgnored
+                apk.delete();
                 throw new UpdateException(UpdateException.Code.VERIFY_FAILED, "APK changed after verification");
             }
             Intent status = new Intent(context, UpdateStatusReceiver.class).setAction(UpdateStatusReceiver.ACTION).setPackage(context.getPackageName());

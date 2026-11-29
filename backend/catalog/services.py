@@ -369,9 +369,10 @@ def save_recipe(data: JSON, owner_household_id: Any | None = None) -> tuple[Reci
 
 
 @transaction.atomic
-def upsert_recipes(recipes: list[JSON], *, dry_run: bool = False) -> ImportResult:
+def upsert_recipes(recipes: list[JSON], *, dry_run: bool = False, extra_products: set[str] | None = None) -> ImportResult:
     result = ImportResult()
-    result.errors = validate_recipes(recipes, set(Product.objects.values_list("id", flat=True)), validation_reference())
+    known_products = set(Product.objects.values_list("id", flat=True)) | (extra_products or set())
+    result.errors = validate_recipes(recipes, known_products, validation_reference())
     if result.errors or dry_run:
         return result
     with bulk_catalog_change():

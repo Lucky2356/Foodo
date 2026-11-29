@@ -36,8 +36,23 @@ export interface UpdateState {
 
 let state: UpdateState = { info: null, phase: { kind: 'idle' }, autoCheck: readAutoCheck(), lastCheckedAt: null, dismissedVersion: null };
 const listeners = new Set<() => void>();
+let installInFlight = false;
+let installReturnTimer: ReturnType<typeof setTimeout> | null = null;
+let installTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearInstallTimers(): void {
+  if (installReturnTimer !== null) {
+    clearTimeout(installReturnTimer);
+    installReturnTimer = null;
+  }
+  if (installTimeoutTimer !== null) {
+    clearTimeout(installTimeoutTimer);
+    installTimeoutTimer = null;
+  }
+}
 
 function set(patch: Partial<UpdateState>): void {
+  if (patch.phase && patch.phase.kind !== 'installing') clearInstallTimers();
   state = { ...state, ...patch };
   for (const l of listeners) l();
 }
@@ -59,7 +74,7 @@ function updateError(message: string, version: string | null, retry: 'download' 
   return { kind: 'error', origin: 'update', message, version, retry };
 }
 
-const isBusy = (p: UpdatePhase) => p.kind === 'checking' || p.kind === 'downloading' || p.kind === 'installing';
+const isBusy = (p: UpdatePhase) => p.kind === 'checking' || p.kind === 'downloading';
 
 export async function loadInfo(): Promise<void> {
   try {
@@ -75,7 +90,7 @@ export async function loadInfo(): Promise<void> {
  */
 export async function checkNow(manual: boolean): Promise<void> {
   const previous = state.phase;
-  if (isBusy(previous)) return;
+  if (isBusy(previous) || previous.kind === 'installing') return;
   // A quiet check does not interrupt an update the user is already looking at.
   if (!manual && previous.kind !== 'idle' && previous.kind !== 'none') return;
   if (manual && !navigator.onLine) {
@@ -100,9 +115,9 @@ export async function checkNow(manual: boolean): Promise<void> {
 export async function startUpdate(): Promise<void> {
   const phase = state.phase;
   const version = versionOf(phase);
-  if (!version || isBusy(phase)) return;
+  if (!version || isBusy(phase) || installInFlight) return;
   const needsDownload = phase.kind === 'available' || (phase.kind === 'error' && phase.retry === 'download');
-  const canInstall = needsDownload || phase.kind === 'needsPermission' || (phase.kind === 'error' && phase.retry === 'install');
+  const canInstall = needsDownload || phase.kind === 'needsPermission' || phase.kind === 'installing' || (phase.kind === 'error' && phase.retry === 'install');
   if (!canInstall) return;
   if (needsDownload) {
     set({ phase: { kind: 'downloading', version, downloaded: 0, total: phase.kind === 'available' ? phase.size : 0 } });
@@ -118,9 +133,18 @@ export async function startUpdate(): Promise<void> {
 }
 
 async function install(version: string): Promise<void> {
+  if (installInFlight) return;
+  installInFlight = true;
+  clearInstallTimers();
   set({ phase: { kind: 'installing', version } });
   try {
     await installUpdate();
+    // If Android closes the confirmation dialog silently without a status broadcast, don't stay stuck forever.
+    installTimeoutTimer = setTimeout(() => {
+      if (state.phase.kind === 'installing' && state.phase.version === version) {
+        set({ phase: updateError('Не дождались ответа от установщика Android. Попробуйте повторить установку.', version, 'install') });
+      }
+    }, 60_000);
   } catch (e) {
     const code = errorCode(e);
     if (code === 'INSTALL_PERMISSION') {
@@ -128,9 +152,13 @@ async function install(version: string): Promise<void> {
     } else if (code === 'NO_UPDATE') {
       // The verified file is gone (for example, Android restarted the app).
       set({ phase: updateError('Файл обновления больше недоступен. Скачайте его заново.', version, 'download') });
+    } else if (code === 'VERIFY_FAILED') {
+      set({ phase: updateError(updateErrorMessage(e), version, null) });
     } else {
       set({ phase: updateError(updateErrorMessage(e), version, 'install') });
     }
+  } finally {
+    installInFlight = false;
   }
 }
 
@@ -142,9 +170,23 @@ export async function allowInstalls(): Promise<void> {
   }
 }
 
-/** After returning from the settings screen: continue if the permission is now granted. */
+/** After returning from the settings screen or system installer dialog. */
 async function resumeAfterSettings(): Promise<void> {
-  if (state.phase.kind !== 'needsPermission' || document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') return;
+  if (state.phase.kind === 'installing') {
+    const version = state.phase.version;
+    if (installReturnTimer === null) {
+      // Give UpdateStatusReceiver a brief window to deliver STATUS_ABORTED / STATUS_FAILURE first.
+      installReturnTimer = setTimeout(() => {
+        installReturnTimer = null;
+        if (!installInFlight && state.phase.kind === 'installing' && state.phase.version === version && document.visibilityState === 'visible') {
+          set({ phase: updateError('Окно установки закрыто. Нажмите «Повторить», если обновление ещё не установлено.', version, 'install') });
+        }
+      }, 1500);
+    }
+    return;
+  }
+  if (state.phase.kind !== 'needsPermission') return;
   const version = state.phase.version;
   try {
     const info = await getAppInfo();
@@ -196,6 +238,7 @@ export function startUpdateService(): () => void {
     .catch(() => undefined);
   return () => {
     stopped = true;
+    clearInstallTimers();
     clearTimeout(first);
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onVisible);

@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 from common.errors import ApiError
 from households.models import CookConfirmation, PantryItem
 
-from .conftest import add_member, household_id
+from .conftest import add_member, household_id, make_client
 
 pytestmark = pytest.mark.django_db
 
@@ -102,8 +102,6 @@ def test_cooking_is_deducted_once_even_when_repeated(alice: Any) -> None:
 
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_cook_confirmations_deduct_once() -> None:
-    from .conftest import make_client
-
     client, user = make_client("race@example.com")
     hid = household_id(user)
     add_member(client, hid)
@@ -150,6 +148,55 @@ def test_purchase_transfer_is_idempotent(alice: Any) -> None:
     moved = next(ln for ln in after["lines"] if ln["id"] == target["id"])
     assert moved["to_buy"] == target["to_buy"]
     assert moved["transferred"] is True
+
+
+def test_purchase_transfer_top_up_and_cook_preserves_home_stock(alice: Any) -> None:
+    client, user = alice
+    hid = household_id(user)
+    anya = add_member(client, hid)
+    client.patch(
+        f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 5, "plan": {"repeat": {"mode": "allow", "min_gap_days": 0}}}}, format="json"
+    )
+    menu = client.post(f"/api/households/{hid}/menus/", {"start_date": "2026-10-19", "seed": 1}, format="json").json()
+    mid = menu["id"]
+    first_batch = menu["menu"]["batches"][0]
+    lines = client.get(f"/api/households/{hid}/menus/{mid}/shopping/").json()["lines"]
+    target = next(
+        ln for ln in lines if ln["convertible"] and ln["unit"] == "g" and ln["needed"] > 20 and any(s["batch_id"] == first_batch["id"] for s in ln["sources"])
+    )
+    home_before = 10.0
+    client.post(f"/api/households/{hid}/pantry/", {"product_id": target["product_id"], "qty": home_before}, format="json")
+    turl = f"/api/households/{hid}/menus/{mid}/shopping/transfer/"
+    assert client.post(turl, {"line_ids": [target["id"]]}, format="json").json()["added"] == [target["id"]]
+
+    # Repeat the first dish on all five lunches at double portions so demand crosses the initial package.
+    latest_menu = menu
+    for meal in menu["menu"]["meals"]:
+        item = meal["items"][0]
+        batch_rid = next(b["recipe_id"] for b in latest_menu["menu"]["batches"] if b["id"] == item["batch_id"])
+        if batch_rid != first_batch["recipe_id"]:
+            latest_menu = client.post(
+                f"/api/households/{hid}/menus/{mid}/ops/",
+                {"op": {"op": "replace", "item_id": item["id"], "recipe_id": first_batch["recipe_id"]}},
+                format="json",
+            ).json()
+        latest_menu = client.post(
+            f"/api/households/{hid}/menus/{mid}/ops/",
+            {"op": {"op": "set_portion", "item_id": item["id"], "member_id": anya["id"], "portion": 2}},
+            format="json",
+        ).json()
+
+    more_lines = client.get(f"/api/households/{hid}/menus/{mid}/shopping/").json()["lines"]
+    grown = next(ln for ln in more_lines if ln["id"] == target["id"])
+    assert grown["transferred"] is False
+    res = client.post(turl, {"line_ids": [target["id"]]}, format="json").json()
+    assert res["added"] == [target["id"]]
+
+    total_pantry = sum(PantryItem.objects.filter(household_id=hid, product_id=target["product_id"]).values_list("qty", flat=True))
+    for batch in latest_menu["menu"]["batches"]:
+        assert client.post(f"/api/households/{hid}/menus/{mid}/batches/{batch['id']}/cook/").status_code == 201
+    after_cook = sum(PantryItem.objects.filter(household_id=hid, product_id=target["product_id"]).values_list("qty", flat=True))
+    assert after_cook == pytest.approx(max(0.0, total_pantry - grown["needed"]), rel=1e-6)
 
 
 def test_budget_with_own_prices_and_unconfirmed_state(alice: Any) -> None:
@@ -222,3 +269,29 @@ def test_menu_edits_succeed_after_member_deletion_and_slot_members_prune(alice: 
     )
     assert edited.status_code == 200, edited.content
     assert edited.json()["revision"] == menu["revision"] + 1
+
+
+def test_non_uuid_menu_id_returns_404_and_invalid_inputs_return_400(alice: Any) -> None:
+    client, user = alice
+    hid = household_id(user)
+    anya = add_member(client, hid, name="Аня")
+    setup_family(client, hid, slots=["lunch"], days=1)
+    assert client.get(f"/api/households/{hid}/menus/not-a-uuid/").status_code == 404
+    assert client.get(f"/api/households/{hid}/menus/not-a-uuid/shopping/").status_code == 404
+    assert client.post(f"/api/households/{hid}/menus/not-a-uuid/ops/", {"op": {"op": "regenerate"}}, format="json").status_code == 404
+
+    assert client.post(f"/api/households/{hid}/menus/", {"days": True}, format="json").status_code == 400
+    assert client.post(f"/api/households/{hid}/menus/", {"seed": False}, format="json").status_code == 400
+    assert client.patch(f"/api/households/{hid}/", {"settings": {"plan": {"repeat": {"cook_days": [True]}}}}, format="json").status_code == 400
+    assert client.get(f"/api/households/{hid}/water/?member_id={anya['id']}&days=true").status_code == 400
+
+    menu = client.post(f"/api/households/{hid}/menus/", {"start_date": "2026-10-19", "seed": 2}, format="json").json()
+    mid = menu["id"]
+    item_id = menu["menu"]["meals"][0]["items"][0]["id"]
+    assert (
+        client.post(
+            f"/api/households/{hid}/menus/{mid}/ops/", {"op": {"op": "pin", "item_id": item_id, "pinned": True}, "expected_revision": True}, format="json"
+        ).status_code
+        == 400
+    )
+    assert client.patch(f"/api/households/{hid}/menus/{mid}/shopping/", {"expected_revision": "abc"}, format="json").status_code == 400

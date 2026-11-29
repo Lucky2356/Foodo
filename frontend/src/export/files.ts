@@ -39,7 +39,9 @@ export async function buildXlsx(model: ExportModel): Promise<Blob> {
     { header: 'Источник цены', key: 'priceSource', width: 30 },
     { header: 'Отметка', key: 'mark', width: 12 },
   ];
-  for (const r of toBuyRows(model)) shop.addRow({ ...r, name: safeText(r.name), department: safeText(r.department), priceSource: safeText(r.priceSource) });
+  for (const r of toBuyRows(model)) {
+    shop.addRow({ ...r, name: safeText(r.name), department: safeText(r.department), unit: safeText(r.unit), priceSource: safeText(r.priceSource) });
+  }
   shop.addRow({});
   shop.addRow(model.totals.purchaseRub !== null ? { name: 'Итого на кассе (известные цены)', costRub: model.totals.purchaseRub } : { name: 'Итого на кассе: цены неизвестны' });
   shop.addRow({ name: model.totals.complete ? 'Все цены известны' : 'Итог неполный: не для всех продуктов известна цена', priceSource: model.totals.budget });
@@ -53,7 +55,7 @@ export async function buildXlsx(model: ExportModel): Promise<Blob> {
     { header: 'Время, мин', key: 'totalMin', width: 11 },
     { header: 'На какие приёмы пищи', key: 'feeds', width: 50 },
   ];
-  for (const r of model.cooking) cook.addRow({ ...r, date: isoToDate(r.date), dish: safeText(r.dish) });
+  for (const r of model.cooking) cook.addRow({ ...r, date: isoToDate(r.date), dish: safeText(r.dish), method: safeText(r.method) });
 
   for (const ws of [menu, shop, cook]) {
     ws.getRow(1).font = { bold: true };

@@ -179,6 +179,46 @@ def test_import_validates_and_does_not_duplicate() -> None:
     assert Product.objects.get(pk="test_turnip").nutrients["fat"] is None
 
 
+def test_import_is_atomic_and_recipe_delete_bumps_etag() -> None:
+    base_recipe = recipe_to_json(Recipe.objects.prefetch_related("ingredients", "methods").get(pk="omlet-s-pomidorami"))
+    new_prod = {
+        "id": "atomic_bean",
+        "name": "Атомарная фасоль",
+        "category": "legumes",
+        "department": "Бакалея",
+        "state": "dry",
+        "base_unit": "g",
+        "edible_fraction": 1.0,
+        "nutrients": {"kcal": 300, "protein": 20, "fat": 1, "carbs": 50},
+        "source": "test",
+    }
+    valid_recipe = {
+        **base_recipe,
+        "id": "atomic-dish",
+        "name": "Блюдо с атомарной фасолью",
+        "ingredients": [{"product": "atomic_bean", "qty": 100, "unit": "g"}],
+    }
+    # Dry run sees new products from the same JSON file when validating recipes.
+    dry = import_catalog_file("bundle.json", json.dumps({"products": [new_prod], "recipes": [valid_recipe]}).encode(), dry_run=True)
+    assert dry["recipes"]["errors"] == []
+    assert not Product.objects.filter(pk="atomic_bean").exists()
+
+    # If the recipes section has errors during apply, new products in the same file roll back atomically.
+    bad_recipe = {**valid_recipe, "id": "bad recipe id"}
+    failed = import_catalog_file("bundle.json", json.dumps({"products": [new_prod], "recipes": [bad_recipe]}).encode(), dry_run=False)
+    assert failed["recipes"]["errors"]
+    assert not Product.objects.filter(pk="atomic_bean").exists()
+
+    # Deleting a public recipe bumps the catalog ETag so clients see the removal.
+    save_recipe({**base_recipe, "id": "temp-delete-dish", "name": "Удаляемый рецепт", "visibility": "public"})
+    client = APIClient()
+    etag = client.get("/api/catalog/bundle/")["ETag"]
+    Recipe.objects.get(pk="temp-delete-dish").delete()
+    assert client.get("/api/catalog/bundle/", HTTP_IF_NONE_MATCH=etag).status_code == 200
+    assert client.get("/api/catalog/recipes/", {"max_time": "abc"}).status_code == 400
+    assert client.get("/api/catalog/recipes/", {"max_kcal": "nan"}).status_code == 400
+
+
 def test_cities_and_chains_for_city() -> None:
     client = APIClient()
     cities = client.get("/api/geo/cities/", {"search": "Казань"}).json()

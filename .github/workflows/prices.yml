@@ -64,10 +64,22 @@ jobs:
           git pull --rebase origin main
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Report broken collectors
+        if: github.event_name != 'pull_request'
+        run: |
+          python - <<'PY'
+          import json, sys
+          sources = json.load(open('shared/data/prices/status.json', encoding='utf-8')).get('sources', {})
+          broken = {k: sources.get(k, {}).get('error', 'unknown error') for k in ('rosstat', 'magnit', 'metro') if not sources.get(k, {}).get('ok')}
+          if broken:
+              for k, err in broken.items():
+                  print(f"::error::Price collector {k} failed: {err}")
+              sys.exit(1)
+          PY
 
   pages:
     needs: collect
-    if: needs.collect.outputs.changed == 'true'
+    if: always() && needs.collect.outputs.changed == 'true'
     permissions:
       contents: read
       pages: write

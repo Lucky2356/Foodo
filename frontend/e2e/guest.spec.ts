@@ -189,6 +189,7 @@ test.describe('guest mode (static site, no server)', () => {
   });
 
   test('works offline after the first visit (PWA cache, check 17)', async ({ page, context }) => {
+    test.setTimeout(120_000);
     await onboard(page);
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;

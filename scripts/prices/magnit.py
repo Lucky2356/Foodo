@@ -307,17 +307,24 @@ def offers_from_html(html: str) -> list[dict[str, Any]]:
 
 
 def store_location(html: str) -> tuple[str, float, float] | None:
-    """The default store's code and coordinates from the page state (Nuxt payload): the store
-    object lists latitude/longitude shortly before its externalId with the storeCode."""
-    m = re.search(r'storeCode:"(\d+)"', html)
+    """The default store's code and coordinates from the page state (Nuxt payload or JSON):
+    accepts unquoted JS keys or quoted JSON keys and searches around storeCode."""
+    m = re.search(r'(?:"storeCode"|storeCode)\s*:\s*"(\d+)"', html)
     if not m:
         return None
-    window = html[max(0, m.start() - 2000) : m.start()]
-    lats = re.findall(r"latitude:(-?\d+(?:\.\d+)?)", window)
-    lons = re.findall(r"longitude:(-?\d+(?:\.\d+)?)", window)
-    if not lats or not lons:
-        return None
-    return m.group(1), float(lats[-1]), float(lons[-1])
+    lat_re = r'(?:"latitude"|latitude)\s*:\s*(-?\d+(?:\.\d+)?)'
+    lon_re = r'(?:"longitude"|longitude)\s*:\s*(-?\d+(?:\.\d+)?)'
+    before = html[max(0, m.start() - 2000) : m.start()]
+    lats = re.findall(lat_re, before)
+    lons = re.findall(lon_re, before)
+    if lats and lons:
+        return m.group(1), float(lats[-1]), float(lons[-1])
+    after = html[m.end() : m.end() + 2000]
+    lats_after = re.findall(lat_re, after)
+    lons_after = re.findall(lon_re, after)
+    if lats_after and lons_after:
+        return m.group(1), float(lats_after[0]), float(lons_after[0])
+    return None
 
 
 def nearest_city(

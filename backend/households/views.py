@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from django.db import IntegrityError, transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
@@ -27,7 +28,7 @@ from prices.services import share_observation
 from . import services
 from .guest_import import apply_guest_import, preview_guest_import
 from .models import Favorite, Habit, HabitMark, Household, Invitation, Member, Membership, Menu, PantryItem, PriceEntry, WaterEntry
-from .permissions import OWNER, READ, WRITE, household_for
+from .permissions import OWNER, READ, WRITE, household_for, is_uuid
 from .records import pantry_fields, parse_date, price_fields, recent_day
 from .validation import member_json, validate_household_settings, validate_member
 
@@ -38,6 +39,18 @@ MAX_OPEN_INVITATIONS = 20
 MAX_PRICES = 5000
 MAX_OWN_RECIPES = 500
 MAX_HABITS = 50
+
+
+def _menu_or_404(h: Household, menu_id: str) -> Menu:
+    if not is_uuid(menu_id):
+        raise Http404
+    return get_object_or_404(Menu, pk=menu_id, household=h)
+
+
+def _str_pk(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ApiError("validation_error", f"Поле «{field}» должно быть непустой строкой.", 400, {"field": field})
+    return value
 
 
 def household_json(h: Household, role: str) -> JSON:
@@ -61,7 +74,8 @@ class HouseholdListView(APIView):
         return Response([household_json(m.household, m.role) for m in memberships])
 
     def post(self, request: Request) -> Response:
-        name = str(request.data.get("name") or "Моя семья").strip()[:100]
+        raw_name = request.data.get("name")
+        name = (raw_name.strip()[:100] if isinstance(raw_name, str) else "") or "Моя семья"
         if Membership.objects.filter(user=request.user, role="owner").count() >= 10:
             raise ApiError("limit", "Можно создать не больше 10 семей.", 400)
         with transaction.atomic():
@@ -79,16 +93,20 @@ class HouseholdDetailView(APIView):
         h, role = household_for(request, hid, WRITE)
         data = request.data
         if "name" in data:
-            h.name = str(data["name"]).strip()[:100] or h.name
+            if not isinstance(data["name"], str):
+                raise ApiError("validation_error", "Название семьи должно быть строкой.")
+            h.name = data["name"].strip()[:100] or h.name
         if "settings" in data:
             h.settings = validate_household_settings(data["settings"])
         if "city_id" in data:
-            h.city = get_object_or_404(City, pk=data["city_id"]) if data["city_id"] else None
+            cid = data["city_id"]
+            h.city = get_object_or_404(City, pk=_str_pk(cid, "city_id")) if cid else None
             # A chain that does not work in the new city would keep pricing the list with the old shop.
             if "store_chain_id" not in data and h.city is not None and h.store_chain is not None and not h.store_chain.present_in(h.city):
                 h.store_chain = None
         if "store_chain_id" in data:
-            h.store_chain = get_object_or_404(StoreChain, pk=data["store_chain_id"]) if data["store_chain_id"] else None
+            sid = data["store_chain_id"]
+            h.store_chain = get_object_or_404(StoreChain, pk=_str_pk(sid, "store_chain_id")) if sid else None
         if "share_prices" in data:
             h.share_prices = bool(data["share_prices"])
         h.save()
@@ -148,8 +166,9 @@ class InvitationView(APIView):
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, OWNER)
         role = request.data.get("role", "editor")
-        email = str(request.data.get("email", "")).strip().lower()
-        if role not in ("editor", "viewer") or "@" not in email or len(email) > 254:
+        raw_email = request.data.get("email")
+        email = raw_email.strip().lower() if isinstance(raw_email, str) else ""
+        if not isinstance(role, str) or role not in ("editor", "viewer") or "@" not in email or len(email) > 254:
             raise ApiError("validation_error", "Укажите почту и роль (editor или viewer).")
         if h.invitations.filter(accepted_by__isnull=True, expires_at__gt=timezone.now()).count() >= MAX_OPEN_INVITATIONS:
             raise ApiError("limit", "Слишком много неиспользованных приглашений. Подождите, пока они истекут.")
@@ -163,6 +182,8 @@ class InvitationView(APIView):
     def delete(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, OWNER)
         user_id = request.data.get("user_id")
+        if not isinstance(user_id, int) or isinstance(user_id, bool):
+            raise ApiError("validation_error", "Укажите идентификатор пользователя.")
         if user_id == request.user.id:
             raise ApiError("validation_error", "Владелец не может удалить себя из семьи.")
         Membership.objects.filter(household=h, user_id=user_id).exclude(role="owner").delete()
@@ -173,7 +194,8 @@ class AcceptInvitationView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request: Request) -> Response:
-        token = str(request.data.get("token", ""))
+        raw_token = request.data.get("token")
+        token = raw_token if isinstance(raw_token, str) else ""
         inv = Invitation.objects.filter(token_hash=hashlib.sha256(token.encode()).hexdigest(), accepted_by__isnull=True, expires_at__gt=timezone.now()).first()
         if inv is None or inv.email != request.user.email:
             raise ApiError("invalid_invitation", "Приглашение недействительно, устарело или выдано на другую почту.", 400)
@@ -199,26 +221,29 @@ class MenuListView(APIView):
         start = parse_date(request.data.get("start_date") or date.today().isoformat(), "start_date")
         days = request.data.get("days")
         seed = request.data.get("seed")
-        if days is not None and (not isinstance(days, int) or not 1 <= days <= 35):
+        if days is not None and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 35):
             raise ApiError("invalid_days", "Период меню должен быть от 1 до 35 дней.")
-        if seed is not None and (not isinstance(seed, int) or not 0 <= seed <= 4294967295):
+        if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed <= 4294967295):
             raise ApiError("invalid_seed", "Seed должен быть целым числом от 0 до 4294967295.")
+        raw_title = request.data.get("title")
+        title = raw_title if isinstance(raw_title, str) else ""
         req = services.build_plan_request(h, start.isoformat(), days, seed)
         req["avoid_recipes"] = services.previous_recipes(h)
-        menu = services.create_menu(h, req, str(request.data.get("title", "")))
+        menu = services.create_menu(h, req, title)
         return Response(services.menu_json(menu), status=201)
 
 
 class MenuDetailView(APIView):
     def get(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid)
-        return Response(services.menu_json(get_object_or_404(Menu, pk=menu_id, household=h)))
+        return Response(services.menu_json(_menu_or_404(h, menu_id)))
 
     def patch(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        menu = get_object_or_404(Menu, pk=menu_id, household=h)
+        menu = _menu_or_404(h, menu_id)
         if "title" in request.data:
-            menu.title = str(request.data["title"])[:120]
+            raw_title = request.data["title"]
+            menu.title = (raw_title if isinstance(raw_title, str) else "")[:120]
         if "is_favorite" in request.data:
             menu.is_favorite = bool(request.data["is_favorite"])
         menu.save(update_fields=["title", "is_favorite", "updated_at"])
@@ -226,7 +251,7 @@ class MenuDetailView(APIView):
 
     def delete(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        get_object_or_404(Menu, pk=menu_id, household=h).delete()
+        _menu_or_404(h, menu_id).delete()
         return Response(status=204)
 
 
@@ -240,18 +265,21 @@ class MenuOpView(APIView):
 
     def post(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        get_object_or_404(Menu, pk=menu_id, household=h)
+        _menu_or_404(h, menu_id)
         op = request.data.get("op")
         if not isinstance(op, dict):
             raise ApiError("validation_error", "Ожидается операция {op: {...}}.")
-        menu = services.apply_op(h, menu_id, op, request.data.get("expected_revision"))
+        expected = request.data.get("expected_revision")
+        if expected is not None and (not isinstance(expected, int) or isinstance(expected, bool)):
+            raise ApiError("validation_error", "expected_revision должен быть целым числом.")
+        menu = services.apply_op(h, menu_id, op, expected)
         return Response(services.menu_json(menu))
 
 
 class MenuCandidatesView(APIView):
     def get(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid)
-        menu = get_object_or_404(Menu, pk=menu_id, household=h)
+        menu = _menu_or_404(h, menu_id)
         item_id = request.query_params.get("item_id")
         meal = next((m for m in menu.data["meals"] for i in m["items"] if i["id"] == item_id), None)
         if meal is None:
@@ -269,29 +297,32 @@ class MenuCandidatesView(APIView):
 class ShoppingView(APIView):
     def get(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid)
-        return Response(services.shopping_for(h, get_object_or_404(Menu, pk=menu_id, household=h)))
+        return Response(services.shopping_for(h, _menu_or_404(h, menu_id)))
 
     def patch(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        get_object_or_404(Menu, pk=menu_id, household=h)
-        menu = services.update_shopping_state(h, menu_id, request.data, request.data.get("expected_revision"))
+        _menu_or_404(h, menu_id)
+        expected = request.data.get("expected_revision")
+        if expected is not None and (not isinstance(expected, int) or isinstance(expected, bool)):
+            raise ApiError("validation_error", "expected_revision должен быть целым числом.")
+        menu = services.update_shopping_state(h, menu_id, request.data, expected)
         return Response(services.shopping_for(h, menu))
 
 
 class ShoppingTransferView(APIView):
     def post(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        get_object_or_404(Menu, pk=menu_id, household=h)
+        _menu_or_404(h, menu_id)
         ids = request.data.get("line_ids")
-        if not isinstance(ids, list) or len(ids) > 500:
+        if not isinstance(ids, list) or len(ids) > 500 or any(not isinstance(i, str) for i in ids):
             raise ApiError("validation_error", "Ожидается список строк.")
-        return Response(services.transfer_purchases(h, menu_id, [str(i) for i in ids]))
+        return Response(services.transfer_purchases(h, menu_id, ids))
 
 
 class CookView(APIView):
     def post(self, request: Request, hid: str, menu_id: str, batch_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        get_object_or_404(Menu, pk=menu_id, household=h)
+        _menu_or_404(h, menu_id)
         confirmation, created = services.confirm_cooking(h, menu_id, batch_id)
         return Response(
             {"batch_id": batch_id, "created": created, "allocations": confirmation.allocations, "pantry": services.pantry_json(h)},
@@ -302,7 +333,7 @@ class CookView(APIView):
 class ReportView(APIView):
     def get(self, request: Request, hid: str, menu_id: str) -> Response:
         h, _ = household_for(request, hid)
-        return Response(services.report_for(h, get_object_or_404(Menu, pk=menu_id, household=h)))
+        return Response(services.report_for(h, _menu_or_404(h, menu_id)))
 
 
 class PantryListView(APIView):
@@ -353,7 +384,9 @@ class PriceListView(APIView):
 
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        rows = request.data.get("entries") if isinstance(request.data.get("entries"), list) else [request.data]
+        if "entries" in request.data and not isinstance(request.data["entries"], list):
+            raise ApiError("validation_error", "Поле entries должно быть списком.")
+        rows = request.data["entries"] if "entries" in request.data else [request.data]
         if len(rows) > 1000:
             raise ApiError("too_large", "Не больше 1000 цен за раз.")
         if h.prices.count() + len(rows) > MAX_PRICES:
@@ -394,7 +427,7 @@ class FavoriteView(APIView):
 
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        recipe = get_object_or_404(Recipe, pk=request.data.get("recipe_id"))
+        recipe = get_object_or_404(Recipe, pk=_str_pk(request.data.get("recipe_id"), "recipe_id"))
         if recipe.visibility == "private" and recipe.owner_household_id != h.id:
             raise ApiError("not_found", "Не найдено.", 404)
         Favorite.objects.get_or_create(household=h, recipe=recipe)
@@ -402,7 +435,8 @@ class FavoriteView(APIView):
 
     def delete(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        Favorite.objects.filter(household=h, recipe_id=request.data.get("recipe_id")).delete()
+        rid = _str_pk(request.data.get("recipe_id"), "recipe_id")
+        Favorite.objects.filter(household=h, recipe_id=rid).delete()
         return Response(list(h.favorites.values_list("recipe_id", flat=True)))
 
 
@@ -416,7 +450,8 @@ class CustomRecipeView(APIView):
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
         data = dict(request.data)
-        rid = str(data.get("id") or "")
+        raw_id = data.get("id")
+        rid = raw_id if isinstance(raw_id, str) else ""
         if not rid.startswith("u-"):
             data["id"] = f"u-{str(h.id)[:8]}-{secrets.token_hex(4)}"
         existing = Recipe.objects.filter(pk=data["id"]).first()
@@ -427,10 +462,11 @@ class CustomRecipeView(APIView):
         if existing is None and Recipe.objects.filter(owner_household=h).count() >= MAX_OWN_RECIPES:
             raise ApiError("limit", f"Своих рецептов может быть не больше {MAX_OWN_RECIPES}.")
         products = set(Product.objects.values_list("id", flat=True))
-        errors = validate_recipes([{**data, "source": data.get("source") or "user"}], products, validation_reference())
+        src = data.get("source") if isinstance(data.get("source"), str) and data.get("source") else "user"
+        errors = validate_recipes([{**data, "source": src}], products, validation_reference())
         if errors:
             raise ApiError("validation_error", "Проверьте рецепт.", 400, {"errors": errors})
-        recipe, _ = save_recipe({**data, "source": data.get("source") or "user"}, owner_household_id=h.id)
+        recipe, _ = save_recipe({**data, "source": src}, owner_household_id=h.id)
         return Response(recipe_to_json(recipe), status=201)
 
 
@@ -466,7 +502,7 @@ class WaterView(APIView):
 
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        member = get_object_or_404(Member, pk=request.data.get("member_id"), household=h)
+        member = get_object_or_404(Member, pk=_str_pk(request.data.get("member_id"), "member_id"), household=h)
         amount = request.data.get("amount_ml")
         if not isinstance(amount, int) or isinstance(amount, bool) or not 1 <= amount <= 5000:
             raise ApiError("validation_error", "Объём — от 1 до 5000 мл.")
@@ -503,8 +539,9 @@ class HabitListView(APIView):
 
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
-        member = get_object_or_404(Member, pk=request.data.get("member_id"), household=h)
-        name = str(request.data.get("name", "")).strip()
+        member = get_object_or_404(Member, pk=_str_pk(request.data.get("member_id"), "member_id"), household=h)
+        raw_name = request.data.get("name")
+        name = raw_name.strip() if isinstance(raw_name, str) else ""
         if not name or len(name) > 80:
             raise ApiError("validation_error", "Название привычки — от 1 до 80 символов.")
         if h.habits.count() >= MAX_HABITS:
@@ -552,7 +589,12 @@ class GuestImportView(APIView):
         h, _ = household_for(request, hid, WRITE)
         data = request.data.get("data")
         if request.data.get("mode") == "apply":
-            return Response(apply_guest_import(h, data, request.data.get("resolution") or {}), status=201)
+            resolution = request.data.get("resolution")
+            if resolution is None:
+                resolution = {}
+            elif not isinstance(resolution, dict):
+                raise ApiError("validation_error", "Параметр resolution должен быть объектом.")
+            return Response(apply_guest_import(h, data, resolution), status=201)
         return Response(preview_guest_import(h, data))
 
 

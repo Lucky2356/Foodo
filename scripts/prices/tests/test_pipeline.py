@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.prices import magnit, publish, rosstat
+from scripts.prices import magnit, publish, rosstat, run
 from scripts.prices.common import Fetcher, FetchError, robots_allows, robots_rules
 from scripts.prices.run import source_entry
 
@@ -237,8 +237,31 @@ def test_store_location_from_the_page_state() -> None:
     # Fragment of magnit.ru/catalog/ as served on 16.10.2026 (store shown without an address).
     page = 'store:{id:"x",coordinates:{latitude:45.047057,longitude:38.973527},deliveryTypeList:["DELIVERY_TYPE_DELIVERY"],externalId:{owner:"OWNER_MAGNIT",storeCode:"992301"},isActive:true}'
     assert magnit.store_location(page) == ("992301", 45.047057, 38.973527)
+    quoted = '{"storeCode": "992302", "coordinates": {"latitude": 55.75, "longitude": 37.61}}'
+    assert magnit.store_location(quoted) == ("992302", 55.75, 37.61)
     assert magnit.nearest_city(CITIES, 45.047057, 38.973527)["name"] == "Краснодар"
     assert magnit.store_location("<html>no store</html>") is None
+
+
+def test_strict_mode_reports_partial_collector_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        run.rosstat,
+        "collect",
+        lambda cities, ctx: (
+            [{"product_id": "potato"}],
+            {"regions": 1, "cities": 1, "period": "2026-10"},
+        ),
+    )
+    monkeypatch.setattr(
+        run.magnit,
+        "collect",
+        lambda *a, **kw: (_ for _ in ()).throw(FetchError("broken")),
+    )
+    assert run.main(["--dry-run", "--only", "rosstat", "--only", "magnit"]) == 0
+    assert (
+        run.main(["--dry-run", "--only", "rosstat", "--only", "magnit", "--strict"])
+        == 1
+    )
 
 
 def test_metro_product_page_offer_and_case_of_packages() -> None:

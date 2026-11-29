@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -33,7 +34,7 @@ def _int(value: Any, field: str, low: int, high: int, nullable: bool = False) ->
 
 
 def _num(value: Any, field: str, low: float, high: float) -> float:
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not low <= value <= high:
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or not low <= value <= high:
         _fail(field, f"Поле «{field}»: число от {low} до {high}.")
     return value
 
@@ -52,44 +53,48 @@ def validate_plan_settings(data: Any) -> JSON:
         _fail("settings", "Настройки должны быть объектом.")
     s = copy.deepcopy(DEFAULT_SETTINGS)
     # Settings saved before the weekend limit existed keep one limit for every day of the week.
-    if "max_total_min_weekend" not in data:
-        s["max_total_min_weekend"] = data.get("max_total_min")
+    s["max_total_min_weekend"] = data.get("max_total_min") if "max_total_min_weekend" not in data else data["max_total_min_weekend"]
     for key, value in data.items():
         if key in s and isinstance(s[key], dict) and isinstance(value, dict):
             s[key] = {**s[key], **value}
         elif key in s:
             s[key] = value
-    if s["skill"] not in SKILLS:
+    if not isinstance(s["skill"], str) or s["skill"] not in SKILLS:
         _fail("skill", "Неизвестный уровень готовки.")
-    if s["diet_mode"] not in DIETS:
+    if not isinstance(s["diet_mode"], str) or s["diet_mode"] not in DIETS:
         _fail("diet_mode", "Неизвестный режим питания.")
     s["equipment"] = _str_list(s["equipment"], "equipment", EQUIPMENT_IDS)
     s["max_total_min"] = _int(s["max_total_min"], "max_total_min", 5, 600, nullable=True)
     s["max_total_min_weekend"] = _int(s["max_total_min_weekend"], "max_total_min_weekend", 5, 600, nullable=True)
     s["cuisines"] = _str_list(s["cuisines"], "cuisines", max_len=20)
     r = s["repeat"]
-    if r.get("mode") not in REPEATS:
+    if not isinstance(r, dict) or not isinstance(r.get("mode"), str) or r.get("mode") not in REPEATS:
         _fail("repeat.mode", "Неизвестный режим повторов.")
     _int(r.get("max_uses"), "repeat.max_uses", 1, 35)
     _int(r.get("min_gap_days"), "repeat.min_gap_days", 0, 35)
     _int(r.get("batch_days"), "repeat.batch_days", 1, 7)
-    if not isinstance(r.get("cook_days"), list) or any(not isinstance(d, int) or not 1 <= d <= 7 for d in r["cook_days"]):
+    if not isinstance(r.get("cook_days"), list) or any(not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 7 for d in r["cook_days"]):
         _fail("repeat.cook_days", "Дни готовки — номера дней недели от 1 до 7.")
     r["batch_slots"] = _str_list(r.get("batch_slots"), "repeat.batch_slots", SLOTS)
     s["repeat"] = {k: r[k] for k in ("mode", "max_uses", "min_gap_days", "cook_days", "batch_days", "batch_slots")}
-    if not isinstance(s["container_days"], list) or any(not isinstance(d, int) or not 1 <= d <= 7 for d in s["container_days"]):
+    if not isinstance(s["container_days"], list) or any(not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 7 for d in s["container_days"]):
         _fail("container_days", "Дни «обед в контейнер» — номера дней недели от 1 до 7.")
     v = s["vitamins"]
     if (
-        not isinstance(v.get("enabled"), bool)
+        not isinstance(v, dict)
+        or not isinstance(v.get("enabled"), bool)
         or not isinstance(v.get("demo"), bool)
         or not (v.get("target_set") is None or isinstance(v.get("target_set"), str))
     ):
         _fail("vitamins", "Некорректные настройки учёта витаминов.")
     s["vitamins"] = {"enabled": v["enabled"], "target_set": v.get("target_set"), "demo": v["demo"]}
     b = s["budget"]
+    if not isinstance(b, dict):
+        _fail("budget", "Бюджет должен быть объектом.")
     s["budget"] = {"limit_kop": _int(b.get("limit_kop"), "budget.limit_kop", 0, 100_000_000, nullable=True), "currency": str(b.get("currency") or "RUB")[:3]}
     t = s["tolerances"]
+    if not isinstance(t, dict):
+        _fail("tolerances", "Допуски должны быть объектом.")
     s["tolerances"] = {
         "energy_pct": _num(t.get("energy_pct"), "tolerances.energy_pct", 1, 50),
         "macro_pct": _num(t.get("macro_pct"), "tolerances.macro_pct", 1, 80),
@@ -98,7 +103,7 @@ def validate_plan_settings(data: Any) -> JSON:
     _num(s["portion_max"], "portion_max", 0.25, 5)
     if s["portion_max"] < s["portion_min"]:
         _fail("portion_max", "Максимальная порция меньше минимальной.")
-    return {k: s[k] for k in DEFAULT_SETTINGS}
+    return {k: s[k] for k in (*DEFAULT_SETTINGS, "max_total_min_weekend")}
 
 
 def validate_household_settings(data: Any) -> JSON:
@@ -119,13 +124,13 @@ def validate_household_settings(data: Any) -> JSON:
 def _slot_members(value: Any) -> JSON | None:
     if value is None:
         return None
-    if not isinstance(value, dict) or any(k not in SLOTS for k in value):
+    if not isinstance(value, dict) or any(not isinstance(k, str) or k not in SLOTS for k in value):
         _fail("slot_members", "Участники приёмов пищи заданы неверно.")
     return {k: _str_list(v, f"slot_members.{k}", max_len=20) for k, v in value.items()}
 
 
 def _restrictions(value: Any, field: str) -> JSON:
-    value = value or {}
+    value = {} if value is None else value
     if not isinstance(value, dict):
         _fail(field, "Ограничения должны быть объектом.")
     return {k: _str_list(value.get(k, []), f"{field}.{k}") for k in ("products", "categories", "allergens")}
@@ -153,33 +158,37 @@ def validate_member(data: Any, partial: bool = False) -> JSON:
         if key in data:
             out[key] = check(data[key])
     if "sex" in data:
-        if data["sex"] not in (None, "male", "female"):
+        if data["sex"] is not None and (not isinstance(data["sex"], str) or data["sex"] not in ("male", "female")):
             _fail("sex", "Пол: male, female или не указан.")
         out["sex"] = data["sex"]
     if "activity" in data:
-        if data["activity"] not in (None, *ACTIVITIES):
+        if data["activity"] is not None and (not isinstance(data["activity"], str) or data["activity"] not in ACTIVITIES):
             _fail("activity", "Неизвестный уровень активности.")
         out["activity"] = data["activity"]
     if "goal" in data:
-        if data["goal"] not in (None, *GOALS):
+        if data["goal"] is not None and (not isinstance(data["goal"], str) or data["goal"] not in GOALS):
             _fail("goal", "Неизвестная цель.")
         out["goal"] = data["goal"]
     if "portion_mode" in data or not partial:
         mode = data.get("portion_mode", "simple")
-        if mode not in ("simple", "target"):
+        if not isinstance(mode, str) or mode not in ("simple", "target"):
             _fail("portion_mode", "Режим порций: simple или target.")
         out["portion_mode"] = mode
     if "restrictions" in data or not partial:
         out["restrictions"] = _restrictions(data.get("restrictions"), "restrictions")
     if "preferences" in data or not partial:
-        p = data.get("preferences") or {}
+        raw_pref = data.get("preferences")
+        p = {} if raw_pref is None else raw_pref
+        if not isinstance(p, dict):
+            _fail("preferences", "Предпочтения должны быть объектом.")
         out["preferences"] = {
             "liked_recipes": _str_list(p.get("liked_recipes", []), "preferences.liked_recipes"),
             "disliked_products": _str_list(p.get("disliked_products", []), "preferences.disliked_products"),
             "liked_products": _str_list(p.get("liked_products", []), "preferences.liked_products"),
         }
     if "diet_types" in data or not partial:
-        out["diet_types"] = _str_list(data.get("diet_types") or [], "diet_types", max_len=10)
+        raw_dt = data.get("diet_types")
+        out["diet_types"] = _str_list([] if raw_dt is None else raw_dt, "diet_types", max_len=10)
     if "spice_tolerance" in data or not partial:
         tol = data.get("spice_tolerance", 1)
         out["spice_tolerance"] = 1 if tol is None else _int(tol, "spice_tolerance", 0, 2)
@@ -191,6 +200,7 @@ def validate_member(data: Any, partial: bool = False) -> JSON:
             for t in v:
                 if (
                     not isinstance(t, dict)
+                    or not isinstance(t.get("nutrient"), str)
                     or t.get("nutrient") not in ("vit_a", "vit_c", "vit_d", "vit_e", "vit_b6", "vit_b12", "folate")
                     or not isinstance(t.get("form"), str)
                 ):
@@ -200,7 +210,7 @@ def validate_member(data: Any, partial: bool = False) -> JSON:
     if "macro_targets" in data:
         out["macro_targets"] = data["macro_targets"] if isinstance(data["macro_targets"], dict) else None
     if "timezone" in data:
-        if data["timezone"] not in _TIMEZONES:
+        if not isinstance(data["timezone"], str) or data["timezone"] not in _TIMEZONES:
             _fail("timezone", "Неизвестный часовой пояс.")
         out["timezone"] = data["timezone"]
     if out.get("portion_mode") == "target" and out.get("age") is not None and out["age"] < 18 and out.get("goal") == "lose":

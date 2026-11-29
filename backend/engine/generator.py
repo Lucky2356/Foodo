@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable
 from typing import Any, TypeGuard
 
 from .basics import Rng, add_days, clamp, is_iso_date, iso_weekday
-from .catalog import Catalog, add_to_snapshot, find_method, recipe_ids
+from .catalog import Catalog, add_to_snapshot, find_method, recipe_ids, recipe_skill_rank, select_method, skill_allows
 from .errors import EngineError
-from .nutrition import VITAMIN_IDS, NutritionCache, Table
+from .nutrition import VITAMIN_IDS, NutritionCache, Table, recipe_nutrition
 from .restrictions import (
     REASON_MESSAGES,
     effective_restrictions,
@@ -62,7 +63,6 @@ DEFAULT_SETTINGS: JSON = {
     "diet_mode": "regular",
     "equipment": ["stove", "oven", "microwave"],
     "max_total_min": None,
-    "max_total_min_weekend": None,
     "cuisines": [],
     "repeat": {"mode": "unique", "max_uses": 2, "min_gap_days": 2, "cook_days": [], "batch_days": 2, "batch_slots": ["lunch", "dinner"]},
     "container_days": [],
@@ -72,6 +72,19 @@ DEFAULT_SETTINGS: JSON = {
     "portion_min": 0.5,
     "portion_max": 2,
 }
+
+
+def is_main_course(catalog: Catalog, recipe: JSON, slot: str, per_serving: Callable[[], Table] | None = None) -> bool:
+    """Lunch and dinner are built around a main course: a soup or a main dish, or another dish that
+    is hearty enough on its own (twin of isMainCourse in generator.ts)."""
+    slot_ref = next((s for s in catalog.reference["meal_slots"] if s["id"] == slot), None)
+    rule = slot_ref.get("main_course") if slot_ref else None
+    if rule is None:
+        return True
+    if recipe["category"] in rule["categories"]:
+        return True
+    serving = per_serving() if per_serving is not None else recipe_nutrition(catalog, recipe, 1)["perServing"]
+    return bool(serving["kcal"]["value"] >= rule["hearty_kcal"] and serving["protein"]["value"] >= rule["hearty_protein"])
 
 
 def _is_int(value: Any) -> TypeGuard[int | float]:
@@ -294,16 +307,7 @@ class _Planner:
         return check
 
     def main_course(self, recipe_id: str, slot: str) -> bool:
-        """Lunch and dinner are built around a main course: a soup or a main dish, or another dish that is
-        hearty enough on its own (a Caesar salad with chicken, not a radish salad). A partial nutrient
-        total is a lower bound, so reaching the threshold with it still proves the dish is hearty."""
-        rule = self.slot_ref(slot).get("main_course")
-        if rule is None:
-            return True
-        if self.catalog.recipes[recipe_id]["category"] in rule["categories"]:
-            return True
-        serving = self.per_serving(recipe_id)
-        return bool(serving["kcal"]["value"] >= rule["hearty_kcal"] and serving["protein"]["value"] >= rule["hearty_protein"])
+        return is_main_course(self.catalog, self.catalog.recipes[recipe_id], slot, lambda: self.per_serving(recipe_id))
 
     def safe(self, recipe_id: str, member: JSON) -> bool:
         key = f"{recipe_id}|{member['id']}"
@@ -604,6 +608,7 @@ class _Planner:
         for pin in req.get("pins") or []:
             pins.setdefault(f"{pin['date']}|{pin['slot']}", []).append(pin)
         pinned_uses: dict[str, int] = {}
+        pinned_batches: dict[str, JSON] = {}
         repeat = s["repeat"]
 
         for day in range(req["days"]):
@@ -616,14 +621,25 @@ class _Planner:
 
                 for pin in pins.get(f"{date}|{slot}", []):
                     recipe = self.catalog.recipes.get(pin["recipe_id"])
-                    method = find_method(recipe, pin["method_id"]) if recipe is not None else None
+                    saved_method = find_method(recipe, pin["method_id"]) if recipe is not None else None
+                    saved_ok = saved_method is not None and all(e in s["equipment"] for e in saved_method["equipment"])
+                    method = (saved_method if saved_ok else select_method(recipe, s["equipment"])) if recipe is not None else None
+                    skill_ok = skill_allows(s["skill"], recipe_skill_rank(self.catalog.reference, recipe)) if recipe is not None else False
+                    meal_ok = slot in recipe["meal_types"] if recipe is not None else False
+                    container_ok = not (container and not recipe["container_ok"]) if recipe is not None else False
                     pin_people = [m for m in people if m["id"] in pin["portions"]]
                     unsafe = [m for m in pin_people if not self.safe(recipe["id"], m)] if recipe is not None else pin_people
-                    if recipe is None or method is None or unsafe or not pin_people:
+                    if recipe is None or method is None or not skill_ok or not meal_ok or not container_ok or unsafe or not pin_people:
                         if recipe is None:
                             why = "рецепт удалён"
                         elif method is None:
-                            why = "способ приготовления недоступен"
+                            why = "способ приготовления или техника недоступны"
+                        elif not skill_ok:
+                            why = "требует более высокого уровня готовки"
+                        elif not meal_ok:
+                            why = "не подходит для этого приёма пищи"
+                        elif not container_ok:
+                            why = "не подходит для обеда в контейнере"
                         elif unsafe:
                             why = "оно нарушает запреты участника «" + "», «".join(m["name"] for m in unsafe) + "»"
                         else:
@@ -636,18 +652,25 @@ class _Planner:
                             }
                         )
                         continue
-                    used = pinned_uses.get(recipe["id"], 0)
-                    pinned_uses[recipe["id"]] = used + 1
-                    if repeat["mode"] == "unique" and used > 0:
-                        state.conflicts.append(
-                            {
-                                "code": "pins_repeat",
-                                "message": f"Блюдо «{recipe['name']}» закреплено несколько раз, а выбран режим «Разные блюда каждый день».",
-                                "suggestion": "Снимите одно из закреплений или включите режим «Повторы разрешены».",
-                            }
-                        )
-                    batch = self.new_batch(state, recipe["id"], method["id"], date, slot)
-                    self.add_item(state, meal, batch, pin_people, day, True, True, pin["portions"])
+                    batch_key = pin.get("batch_key")
+                    shared_batch = pinned_batches.get(batch_key) if batch_key else None
+                    if shared_batch is not None and shared_batch["recipe_id"] == recipe["id"]:
+                        self.add_item(state, meal, shared_batch, pin_people, day, True, False, pin["portions"])
+                    else:
+                        used = pinned_uses.get(recipe["id"], 0)
+                        pinned_uses[recipe["id"]] = used + 1
+                        if repeat["mode"] == "unique" and used > 0:
+                            state.conflicts.append(
+                                {
+                                    "code": "pins_repeat",
+                                    "message": f"Блюдо «{recipe['name']}» закреплено несколько раз, а выбран режим «Разные блюда каждый день».",
+                                    "suggestion": "Снимите одно из закреплений или включите режим «Повторы разрешены».",
+                                }
+                            )
+                        batch = self.new_batch(state, recipe["id"], method["id"], date, slot)
+                        if batch_key:
+                            pinned_batches[batch_key] = batch
+                        self.add_item(state, meal, batch, pin_people, day, True, True, pin["portions"])
                     people = [m for m in people if m["id"] not in pin["portions"]]
 
                 if people and repeat["mode"] == "batch" and slot in repeat["batch_slots"]:

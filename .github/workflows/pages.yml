@@ -74,12 +74,25 @@ jobs:
           SITE: ${{ needs.deploy.outputs.page_url }}
         run: |
           case "$SITE" in https://*/) ;; *) echo "::error::Unexpected Pages URL: $SITE"; exit 1;; esac
-          # The CDN may serve the previous build for a short while after deploy.
-          for i in $(seq 1 24); do curl -sfI "$SITE" >/dev/null && break; sleep 5; done
-          for path in "" manifest.webmanifest sw.js offline.html photos/borshch-s-govyadinoy.webp; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE$path")
-            echo "$code $SITE$path"
-            [ "$code" = 200 ] || { echo "::error::$SITE$path returned $code"; exit 1; }
+          # The CDN may serve the previous build or return stale 404s briefly after deploy.
+          paths=("" "manifest.webmanifest" "sw.js" "offline.html" "photos/borshch-s-govyadinoy.webp")
+          for i in $(seq 1 24); do
+            missing=""
+            for path in "${paths[@]}"; do
+              code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "$SITE$path" || echo 000)
+              if [ "$code" != 200 ]; then
+                missing="$path ($code)"
+                break
+              fi
+            done
+            if [ -z "$missing" ]; then
+              for path in "${paths[@]}"; do
+                echo "200 $SITE$path"
+              done
+              exit 0
+            fi
+            [ "$i" -eq 24 ] && { echo "::error::$SITE$missing failed after retries"; exit 1; }
+            sleep 5
           done
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:

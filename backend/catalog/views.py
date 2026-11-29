@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from django.db.models import Q
@@ -106,6 +107,20 @@ class RecipeListView(APIView):
         max_spicy = q.get("max_spicy")
         if max_spicy is not None and max_spicy not in ("0", "1", "2"):
             raise ApiError("invalid_spicy", "Острота: 0, 1 или 2.", 400)
+        max_time: int | None = None
+        if q.get("max_time"):
+            try:
+                max_time = int(q["max_time"])
+            except ValueError as e:
+                raise ApiError("validation_error", "max_time должен быть целым числом.", 400) from e
+        max_kcal: float | None = None
+        if q.get("max_kcal"):
+            try:
+                max_kcal = float(q["max_kcal"])
+            except ValueError as e:
+                raise ApiError("validation_error", "max_kcal должен быть числом.", 400) from e
+            if not math.isfinite(max_kcal):
+                raise ApiError("validation_error", "max_kcal должен быть конечным числом.", 400)
         kids_only = q.get("kids") == "1"
         equipment = q.get("equipment")
         items = []
@@ -143,9 +158,9 @@ class RecipeListView(APIView):
                 if not any(set(m["equipment"]) <= available for m in recipe["methods"]):
                     continue
             summary = recipe_summary(catalog, recipe)
-            if q.get("max_time") and summary["total_min"] > int(q["max_time"]):
+            if max_time is not None and summary["total_min"] > max_time:
                 continue
-            if q.get("max_kcal") and summary["per_serving"]["kcal"]["value"] > float(q["max_kcal"]):
+            if max_kcal is not None and summary["per_serving"]["kcal"]["value"] > max_kcal:
                 continue
             items.append(summary)
         ordering = q.get("ordering", "name")
@@ -212,6 +227,6 @@ class ArticleDetailView(APIView):
                 "category_name": a.category_name,
                 "published": a.published,
                 "summary": a.summary,
-                "body": a.body,
+                "body": a["body"] if isinstance(a, dict) else a.body,
             }
         )
