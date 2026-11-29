@@ -386,7 +386,7 @@ class _Planner:
         return cost
 
     def vitamin_gain(self, state: _State, recipe_id: str, portions: dict[str, float], people: list[JSON]) -> float:
-        meals = self.req["days"] * len(self.req["slots"])
+        meals = self.req.days * len(self.req["slots"]) if hasattr(self.req, "days") else self.req["days"] * len(self.req["slots"])
         gain: float = 0
         serving = self.per_serving(recipe_id)
         for m in people:
@@ -465,7 +465,7 @@ class _Planner:
         if cost_weight > 0 and budget_per_meal > 0:
             score -= cost_weight * self.estimate_cost(recipe_id, total) / budget_per_meal
         score -= self.energy_penalty(recipe_id, slot, portions, people)
-        if s["vitamins"]["enabled"]:
+        if s["vitamins"]["enabled"] and people:
             score += SCORE["vitamins"] * self.vitamin_gain(state, recipe_id, portions, people) / len(people)
         return score
 
