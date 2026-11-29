@@ -202,3 +202,23 @@ def test_cooked_batches_leave_the_shopping_list(alice: Any) -> None:
     for b in menu["menu"]["batches"]:
         client.post(f"/api/households/{hid}/menus/{menu['id']}/batches/{b['id']}/cook/")
     assert client.get(url).json()["lines"] == []
+
+
+def test_menu_edits_succeed_after_member_deletion_and_slot_members_prune(alice: Any) -> None:
+    client, user = alice
+    hid = household_id(user)
+    anya = add_member(client, hid, name="Аня")
+    boris = add_member(client, hid, name="Борис", age=36)
+    client.patch(f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 2, "slot_members": {"lunch": [anya["id"], boris["id"]]}}}, format="json")
+    menu = client.post(f"/api/households/{hid}/menus/", {"start_date": "2026-10-19", "seed": 4}, format="json").json()
+    assert client.delete(f"/api/households/{hid}/members/{boris['id']}/").status_code == 204
+    household = client.get(f"/api/households/{hid}/").json()
+    assert household["settings"]["slot_members"]["lunch"] == [anya["id"]]
+    item_id = menu["menu"]["meals"][0]["items"][0]["id"]
+    edited = client.post(
+        f"/api/households/{hid}/menus/{menu['id']}/ops/",
+        {"op": {"op": "replace", "item_id": item_id, "recipe_id": None}, "expected_revision": menu["revision"]},
+        format="json",
+    )
+    assert edited.status_code == 200, edited.content
+    assert edited.json()["revision"] == menu["revision"] + 1

@@ -403,7 +403,7 @@ class _Planner:
         return gain
 
     def score(
-        self, state: _State, recipe_id: str, people: list[JSON], day: number_or_int if False else int, slot: str, container: bool, cost_weight: float, budget_per_meal: float
+        self, state: _State, recipe_id: str, people: list[JSON], day: int, slot: str, container: bool, cost_weight: float, budget_per_meal: float
     ) -> float:
         recipe = self.catalog.recipes[recipe_id]
         s = self.req["settings"]
@@ -419,9 +419,9 @@ class _Planner:
         for m in people:
             if recipe_id in m["preferences"]["liked_recipes"]:
                 score += SCORE["liked"]
-            if recipe_has_disliked_product(this_cat := self.catalog, recipe, m):
+            if recipe_has_disliked_product(self.catalog, recipe, m):
                 score += SCORE["disliked"]
-            if recipe_has_liked_product(this_cat, recipe, m):
+            if recipe_has_liked_product(self.catalog, recipe, m):
                 score += SCORE["likedProduct"]
             if recipe.get("kid_friendly") is True and m.get("age") is not None and m["age"] < 12:
                 score += SCORE["kidFriendly"]
@@ -482,8 +482,7 @@ class _Planner:
         for rid in candidates:
             self.evaluated += 1
             if self.evaluated > SCORE["maxEvaluations"]:
-                throw_msg = "Превышен лимит перебора. Сократите период или число участников."
-                raise EngineError("search_limit", throw_msg)
+                raise EngineError("search_limit", "Превышен лимит перебора. Сократите период или число участников.")
             value = self.score(state, rid, people, day, slot, container, cost_weight, budget_per_meal) + SCORE["jitter"] * rng.next()
             if value > best_score:
                 best_score = value
@@ -648,8 +647,7 @@ class _Planner:
                             }
                         )
                     batch = self.new_batch(state, recipe["id"], method["id"], date, slot)
-                    this_meal = meal
-                    self.add_item(state, this_meal, batch, pin_people, day, True, True, pin["portions"])
+                    self.add_item(state, meal, batch, pin_people, day, True, True, pin["portions"])
                     people = [m for m in people if m["id"] not in pin["portions"]]
 
                 if people and repeat["mode"] == "batch" and slot in repeat["batch_slots"]:

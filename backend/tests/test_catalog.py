@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+from unittest import mock
 
 import pytest
 from django.core.management import call_command
 from rest_framework.test import APIClient
 
 from catalog.importers import import_catalog_file
-from catalog.models import Product, Recipe, RecipeVersion
+from catalog.models import Product, Recipe, RecipeIngredient, RecipeMethod, RecipeVersion
 from catalog.services import engine_catalog, recipe_to_json, save_recipe, validation_reference
 from catalog.validation import validate_recipes
 from engine import generate_menu, load_seed_catalog
@@ -292,3 +293,17 @@ def test_spice_follows_the_composition() -> None:
         has_hot = any(i["product"] in seed.reference["hot_products"] for i in r["ingredients"])
         assert (r["spicy"] > 0) == has_hot, r["id"]
         assert not (r["spicy"] > 0 and r["kid_friendly"]), r["id"]
+
+
+def test_save_recipe_rolls_back_on_write_error() -> None:
+    recipe = Recipe.objects.prefetch_related("ingredients", "methods").get(pk="omlet-s-pomidorami")
+    data = recipe_to_json(recipe)
+    before_ing = RecipeIngredient.objects.filter(recipe=recipe).count()
+    before_methods = RecipeMethod.objects.filter(recipe=recipe).count()
+    before_version = recipe.version
+    with mock.patch.object(RecipeMethod.objects, "bulk_create", side_effect=RuntimeError("boom")), pytest.raises(RuntimeError, match="boom"):
+        save_recipe({**data, "servings": data["servings"] + 1})
+    recipe.refresh_from_db()
+    assert recipe.version == before_version
+    assert RecipeIngredient.objects.filter(recipe=recipe).count() == before_ing
+    assert RecipeMethod.objects.filter(recipe=recipe).count() == before_methods
