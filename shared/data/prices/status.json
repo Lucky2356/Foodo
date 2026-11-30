@@ -14,11 +14,11 @@
     "Камчатский край: Палана",
     "Магаданская область: Усть-Омчуг"
    ],
-   "period": "2026-09",
-   "file": "https://rosstat.gov.ru/storage/mediabank/sred_potreb_cen_09-2026.xlsx",
-   "checked_at": "2026-11-23T12:50:45+00:00",
+   "period": "2026-10",
+   "file": "https://rosstat.gov.ru/storage/mediabank/sred_potreb_cen_10-2026.xlsx",
+   "checked_at": "2026-11-30T13:45:41+00:00",
    "ok": true,
-   "updated_at": "2026-11-23T12:50:45+00:00"
+   "updated_at": "2026-11-30T13:45:41+00:00"
   },
   "magnit": {
    "name": "Магнит, magnit.ru",
@@ -30,7 +30,7 @@
    "offers": 1992,
    "products": 67,
    "requests": 83,
-   "checked_at": "2026-11-23T12:50:51+00:00",
+   "checked_at": "2026-11-30T13:45:47+00:00",
    "ok": false,
    "updated_at": "2026-10-26T09:03:23+00:00",
    "error": "Не удалось определить магазин, цены которого показывает сайт"
@@ -41,7 +41,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://5ka.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-23T13:21:54+00:00"
+   "checked_at": "2026-11-30T14:08:30+00:00"
   },
   "perekrestok": {
    "name": "perekrestok",
@@ -49,7 +49,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://www.perekrestok.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-23T13:21:54+00:00"
+   "checked_at": "2026-11-30T14:08:31+00:00"
   },
   "lenta": {
    "name": "lenta",
@@ -57,7 +57,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Страницы товаров закрыты проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-11-23T13:21:56+00:00"
+   "checked_at": "2026-11-30T14:08:33+00:00"
   },
   "auchan": {
    "name": "auchan",
@@ -65,19 +65,19 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Сайт закрыт проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-11-23T13:21:57+00:00"
+   "checked_at": "2026-11-30T14:08:35+00:00"
   },
   "okey": {
    "name": "okey",
    "collected": false,
-   "reachable": false,
-   "detail": "HTTP 403 https://www.okeydostavka.ru/robots.txt",
-   "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-23T13:21:58+00:00"
+   "reachable": true,
+   "detail": "доступен",
+   "reason": "Сайт отвечает, сбор цен ещё не реализован.",
+   "checked_at": "2026-11-30T14:08:37+00:00"
   },
   "metro": {
    "name": "Metro, online.metro-cc.ru",
-   "checked_at": "2026-11-23T13:21:53+00:00",
+   "checked_at": "2026-11-30T14:08:29+00:00",
    "stores_on_site": 94,
    "uniform_online_price": true,
    "checked": [
@@ -86,260 +86,260 @@
      "store": 10,
      "pages": 386,
      "failed": 0,
-     "products": 49
+     "products": 45
     },
     {
      "city": "Санкт-Петербург",
      "store": 15,
-     "pages": 49,
+     "pages": 45,
      "failed": 0,
-     "products": 49
+     "products": 45
     }
    ],
    "cities": [
     {
      "city": "Москва",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Санкт-Петербург",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Новосибирск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Екатеринбург",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Нижний Новгород",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Казань",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Самара",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Омск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Ростов-на-Дону",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Уфа",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Волгоград",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Пермь",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Красноярск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Воронеж",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Саратов",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Краснодар",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Тольятти",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Барнаул",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Ижевск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Ульяновск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Ярославль",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Иркутск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Тюмень",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Оренбург",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Новокузнецк",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Кемерово",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Рязань",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Томск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Астрахань",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Набережные Челны",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Липецк",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Киров",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Чебоксары",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Калининград",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Брянск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Курск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Магнитогорск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Тверь",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Ставрополь",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Владимир",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Смоленск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Калуга",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Орёл",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Волжский",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Владикавказ",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Сургут",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Стерлитамак",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Новороссийск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Балашиха",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Подольск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Пятигорск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Одинцово",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Копейск",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Серпухов",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Лобня",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Котельники",
-     "products": 49
+     "products": 45
     },
     {
      "city": "Семилуки",
-     "products": 49
+     "products": 45
     }
    ],
-   "product_urls": 98882,
-   "products": 49,
-   "observations": 2793,
-   "requests": 439,
+   "product_urls": 99102,
+   "products": 45,
+   "observations": 2565,
+   "requests": 435,
    "ok": true,
-   "updated_at": "2026-11-23T13:21:53+00:00"
+   "updated_at": "2026-11-30T14:08:29+00:00"
   },
   "dixy": {
    "name": "dixy",
    "collected": false,
-   "reachable": true,
-   "detail": "доступен",
-   "reason": "Сайт отвечает, сбор цен ещё не реализован.",
-   "checked_at": "2026-11-23T13:21:59+00:00"
+   "reachable": false,
+   "detail": "HTTP 403 https://dixy.ru/robots.txt",
+   "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
+   "checked_at": "2026-11-30T14:08:38+00:00"
   },
   "vkusvill": {
    "name": "vkusvill",
@@ -347,7 +347,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Сайт доступен, но вес и единица товара не публикуются в машиночитаемом виде — без них цена за кг была бы догадкой.",
-   "checked_at": "2026-11-23T13:22:00+00:00"
+   "checked_at": "2026-11-30T14:08:39+00:00"
   },
   "monetka": {
    "name": "monetka",
@@ -355,7 +355,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Страницы каталога закрыты проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-11-23T13:22:02+00:00"
+   "checked_at": "2026-11-30T14:08:40+00:00"
   },
   "globus": {
    "name": "globus",
@@ -363,7 +363,7 @@
    "reachable": false,
    "detail": "URLError: <urlopen error timed out> (https://online.globus.ru/robots.txt)",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-23T13:22:22+00:00"
+   "checked_at": "2026-11-30T14:09:02+00:00"
   },
   "spar": {
    "name": "spar",
@@ -371,7 +371,7 @@
    "reachable": false,
    "detail": "HTTP 307 https://myspar.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-23T13:22:26+00:00"
+   "checked_at": "2026-11-30T14:09:07+00:00"
   },
   "maria_ra": {
    "name": "maria_ra",
@@ -379,8 +379,8 @@
    "reachable": false,
    "detail": "HTTP 404 https://www.maria-ra.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-11-23T13:22:28+00:00"
+   "checked_at": "2026-11-30T14:09:08+00:00"
   }
  },
- "generated_at": "2026-11-23T13:22:28+00:00"
+ "generated_at": "2026-11-30T14:09:08+00:00"
 }
