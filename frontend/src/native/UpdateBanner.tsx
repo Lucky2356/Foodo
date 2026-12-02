@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Icon } from '../ui/icons';
-import { allowInstalls, dismiss, startUpdate, startUpdateService, useUpdateState } from './updateStore';
+import { allowInstalls, cancelDownload, dismiss, startUpdate, startUpdateService, useUpdateState } from './updateStore';
 import { formatSize, INSTALL_PERMISSION_HELP, percent } from './updateLogic';
 
 /**
@@ -50,6 +50,11 @@ export default function UpdateBanner() {
             <span style={{ width: `${value}%` }} />
           </div>
         </>
+      );
+      actions = (
+        <button className="btn small ghost" onClick={cancelDownload}>
+          Отменить
+        </button>
       );
       break;
     }
