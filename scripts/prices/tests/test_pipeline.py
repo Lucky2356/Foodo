@@ -334,24 +334,6 @@ def test_metro_stores_from_the_page_state_one_per_city() -> None:
 def test_metro_collect_counts_products_per_city(monkeypatch) -> None:
     from scripts.prices import metro
 
-    class FakeFetcher:
-        requests = 0
-
-        def __init__(self, *a, **kw) -> None:
-            pass
-
-        def text(self, url: str) -> str:
-            if "sitemap" in url:
-                return "<loc>https://online.metro-cc.ru/products/kartofel-1kg</loc><loc>https://online.metro-cc.ru/products/moloko-1l</loc>"
-            sid = next((c.value for c in self.cookies if c.name == "metroStoreId"), "10") if hasattr(self, "cookies") else "10"
-            return (
-                "<script>window.__NUXT__=(function(a){return {tradecenter:{list:["
-                '{id:1,store_id:10,name:"М1",address:"г. Москва, ш. 1"},'
-                '{id:2,store_id:44,name:"Н1",address:"г. Новосибирск, ул. 2"}'
-                ']}}}(a));</script>'
-            )
-
-    # Verify Fetcher receives cookies jar and each city gets its own product count.
     pages_by_store = {
         "10": {
             "kartofel": '<script type="application/ld+json">{"@type":"Product","name":"Картофель 1кг","offers":{"@type":"Offer","priceCurrency":"RUB","price":50}}</script>',

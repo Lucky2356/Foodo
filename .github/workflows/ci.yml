@@ -81,7 +81,10 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
       - name: Known vulnerabilities in pinned dependencies
-        run: pip-audit -r requirements.txt --require-hashes --disable-pip
+        run: |
+          pip-audit -r requirements.txt --require-hashes --disable-pip
+          pip-audit -r ../scripts/prices/requirements.txt --require-hashes --disable-pip
+          pip-audit -r ../scripts/photos/requirements.txt --require-hashes --disable-pip
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
