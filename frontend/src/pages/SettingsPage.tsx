@@ -26,6 +26,8 @@ import type { ThemeChoice } from '../lib/theme';
 // Android app only (not part of the web builds).
 const AppUpdatesSection = NATIVE_BUILD ? lazy(() => import('../native/AppUpdatesSection')) : null;
 
+const SLOT_ORDER = Object.keys(SLOT_NAMES);
+
 const EQUIPMENT = [
   ['stove', 'Плита'],
   ['oven', 'Духовка'],
@@ -70,10 +72,45 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingRef = useRef<HouseholdSettings | null>(null);
+  const pendingBudgetRef = useRef<(() => number | null | undefined) | null>(null);
+  const unmountedRef = useRef(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const gatewayRef = useRef(gateway);
+  gatewayRef.current = gateway;
+  const refreshRef = useRef(refreshHousehold);
+  refreshRef.current = refreshHousehold;
+  const reportRef = useRef(reportError);
+  reportRef.current = reportError;
 
   useEffect(() => {
     if (household && !settings) setSettings(household.settings);
   }, [household, settings]);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      let payload = pendingRef.current;
+      const draftLimit = pendingBudgetRef.current?.();
+      pendingBudgetRef.current = null;
+      if (draftLimit !== undefined) {
+        const base = payload ?? settingsRef.current;
+        if (base && draftLimit !== base.plan.budget.limit_kop) {
+          payload = { ...base, plan: { ...base.plan, budget: { ...base.plan.budget, limit_kop: draftLimit } } };
+        }
+      }
+      pendingRef.current = null;
+      if (payload) {
+        void gatewayRef.current.updateHousehold({ settings: payload }).then(() => refreshRef.current()).catch(() => undefined);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!location.hash) return;
@@ -86,21 +123,29 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   // Autosave: changes are sent shortly after the last edit; «Сохранено» appears only after success.
   const update = (next: HouseholdSettings) => {
     setSettings(next);
+    pendingRef.current = next;
     setStatus('saving');
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
+      const payload = pendingRef.current;
+      timer.current = null;
+      pendingRef.current = null;
+      if (!payload) return;
       try {
-        await gateway.updateHousehold({ settings: next });
-        await refreshHousehold();
-        setStatus('saved');
+        await gatewayRef.current.updateHousehold({ settings: payload });
+        await refreshRef.current();
+        if (!unmountedRef.current) setStatus('saved');
       } catch (e) {
-        setStatus('error');
-        reportError(e);
+        if (!unmountedRef.current) {
+          setStatus('error');
+          reportRef.current(e);
+        }
       }
     }, 600);
   };
   const setPlan = (p: Partial<PlanSettings>) => update({ ...settings, plan: { ...plan, ...p } });
   const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const sortSlots = (list: string[]) => [...list].sort((a, b) => SLOT_ORDER.indexOf(a) - SLOT_ORDER.indexOf(b));
   const head = SECTION_TITLES[section];
   const autosaves = section === 'menu' || section === 'kitchen' || section === 'food' || section === 'shopping';
 
@@ -130,7 +175,7 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
               {Object.entries(SLOT_NAMES).map(([id, name]) => (
                 <Chip key={id} on={settings.slots.includes(id)} onClick={() =>
                     settings.slots.length > 1 || !settings.slots.includes(id)
-                      ? update({ ...settings, slots: toggleIn(settings.slots, id) })
+                      ? update({ ...settings, slots: sortSlots(toggleIn(settings.slots, id)) })
                       : toast('Нужен хотя бы один приём пищи')
                   }>
                   {name}
@@ -345,7 +390,14 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
       {section === 'shopping' && (
         <>
           <StoreSection />
-          <BudgetSection plan={plan} setPlan={setPlan} />
+          <BudgetSection
+            plan={plan}
+            setPlan={setPlan}
+            registerDraftBudget={(fn) => {
+              pendingBudgetRef.current = fn;
+            }}
+            isParentUnmounted={() => unmountedRef.current}
+          />
           <PricesSection />
         </>
       )}
@@ -465,9 +517,24 @@ function PriceSources() {
   );
 }
 
-function BudgetSection({ plan, setPlan }: { plan: PlanSettings; setPlan: (p: Partial<PlanSettings>) => void }) {
+function BudgetSection({
+  plan,
+  setPlan,
+  registerDraftBudget,
+  isParentUnmounted,
+}: {
+  plan: PlanSettings;
+  setPlan: (p: Partial<PlanSettings>) => void;
+  registerDraftBudget: (fn: (() => number | null | undefined) | null) => void;
+  isParentUnmounted: () => boolean;
+}) {
   const [value, setValue] = useState<number | null>(plan.budget.limit_kop !== null ? plan.budget.limit_kop / 100 : null);
   const error = budgetError(value);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const limitKopRef = useRef(plan.budget.limit_kop);
+  limitKopRef.current = plan.budget.limit_kop;
+
   const commit = () => {
     if (error) return;
     // 0 ₽ means «no limit», the same as an empty field.
@@ -475,11 +542,41 @@ function BudgetSection({ plan, setPlan }: { plan: PlanSettings; setPlan: (p: Par
     if (value === 0) setValue(null); // the field shows «Без лимита», not a puzzling «0»
     if (limit !== plan.budget.limit_kop) setPlan({ budget: { ...plan.budget, limit_kop: limit } });
   };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+
+  useEffect(() => {
+    registerDraftBudget(() => {
+      const v = valueRef.current;
+      if (budgetError(v)) return undefined;
+      const limit = v === null || v === 0 ? null : Math.round(v * 100);
+      return limit !== limitKopRef.current ? limit : undefined;
+    });
+    return () => {
+      registerDraftBudget(null);
+      if (!isParentUnmounted()) commitRef.current();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <section className="card stack" id="budget">
       <h2 className="h3">Бюджет</h2>
       <Field label="Сколько готовы потратить на всё меню, ₽" hint="На всю семью и все дни меню. Сравниваем с суммой на кассе (целые упаковки, с учётом того, что есть дома). Пусто — без лимита." error={error}>
-        <NumberInput decimal placeholder="Без лимита" value={value} onChange={setValue} invalid={Boolean(error)} onBlur={commit} />
+        <NumberInput
+          decimal
+          placeholder="Без лимита"
+          value={value}
+          onChange={setValue}
+          invalid={Boolean(error)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur();
+              commit();
+            }
+          }}
+        />
       </Field>
       <p className="muted small">Если известны не все цены, напишем «Бюджет не подтверждён», а не «укладывается».</p>
     </section>
@@ -592,7 +689,6 @@ function PricesSection() {
   );
 }
 
-
 function PriceSheet({ productId, chainName, onClose, onSaved }: { productId: string | null; chainName: string | null; onClose: () => void; onSaved: (shared: boolean) => void }) {
   const { gateway, catalog, reportError, household } = useApp();
   const [product, setProduct] = useState<Product | null>(productId ? (catalog.products[productId] ?? null) : null);
@@ -609,7 +705,7 @@ function PriceSheet({ productId, chainName, onClose, onSaved }: { productId: str
       setSize(product.package ? product.package.size : null);
     }
   }, [product]);
-  const priceBad = price !== null && !(Number.isFinite(price) && price > 0 && price <= 100000);
+  const priceBad = price !== null && !(Number.isFinite(price) && price >= 0.01 && price <= 100000);
   const sizeBad = size !== null && !(Number.isFinite(size) && size > 0 && size <= 100000);
   // Only units the product converts to: a price «за шт.» for flour would never reach the list.
   const units = (Object.keys(PRICE_UNITS) as NewPrice['package_unit'][]).filter((u) => !product || toBase(product, 1, u) !== null);
@@ -630,7 +726,7 @@ function PriceSheet({ productId, chainName, onClose, onSaved }: { productId: str
       <div className="stack">
         <ProductPicker value={product?.id ?? null} onChange={setProduct} />
         <div className="row wrap" style={{ alignItems: 'flex-end' }}>
-          <Field label="Цена, ₽" error={priceBad ? 'Больше нуля.' : undefined}>
+          <Field label="Цена, ₽" error={priceBad ? 'От 0,01 ₽.' : undefined}>
             <NumberInput decimal style={{ width: 130 }} value={price} onChange={setPrice} invalid={priceBad} />
           </Field>
           <Field label={loose ? 'Цена за' : 'Размер упаковки'} error={sizeBad ? 'Больше нуля.' : undefined}>
