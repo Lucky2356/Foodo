@@ -62,6 +62,15 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
   // Errors are shown after the first attempt to save, not before the user has typed anything.
   const [attempted, setAttempted] = useState(false);
 
+  const primaryMethod = {
+    id: method0?.id ?? 'main',
+    name: method0?.name ?? 'Основной способ',
+    equipment,
+    active_min: activeMin ?? Number.NaN,
+    total_min: totalMin ?? Number.NaN,
+    steps: steps.split('\n').map((s) => s.trim()).filter(Boolean),
+  };
+
   const recipe: Recipe = {
     id: initial?.id ?? '',
     version: initial?.version ?? 1,
@@ -72,7 +81,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
     servings,
     yield_g: yieldG,
     ingredients: ingredients.map((i) => ({ ...i, qty: i.qty ?? 0 })),
-    methods: [{ id: 'main', name: 'Основной способ', equipment, active_min: activeMin ?? Number.NaN, total_min: totalMin ?? Number.NaN, steps: steps.split('\n').map((s) => s.trim()).filter(Boolean) }],
+    methods: [primaryMethod, ...(initial?.methods.slice(1) ?? [])],
     techniques: techniques.length ? techniques : null,
     diet_tags: initial?.diet_tags ?? [],
     container_ok: containerOk,
@@ -147,9 +156,27 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
         </div>
         <div className="field">
           <span>Острота</span>
-          <Segmented label="Острота" value={String(spicy) as '0' | '1' | '2'} onChange={(v) => setSpicy(Number(v))} options={SPICE_OPTIONS} />
+          <Segmented
+            label="Острота"
+            value={String(spicy) as '0' | '1' | '2'}
+            onChange={(v) => {
+              const next = Number(v);
+              setSpicy(next);
+              if (next > 0) setKidFriendly(false);
+            }}
+            options={SPICE_OPTIONS}
+          />
         </div>
-        <Switch checked={spicy === 0 && kidFriendly} onChange={setKidFriendly} label="Подходит детям" hint={spicy > 0 ? 'Острые блюда детям не подбираются.' : 'Привычный вкус, без сырой рыбы и мяса.'} />
+        <div style={spicy > 0 ? { opacity: 0.6, pointerEvents: 'none' } : undefined} aria-disabled={spicy > 0 || undefined}>
+          <Switch
+            checked={spicy === 0 && kidFriendly}
+            onChange={(v) => {
+              if (spicy === 0) setKidFriendly(v);
+            }}
+            label="Подходит детям"
+            hint={spicy > 0 ? 'Острые блюда детям не подбираются.' : 'Привычный вкус, без сырой рыбы и мяса.'}
+          />
+        </div>
       </section>
       <section className="card stack">
         <h2>Ингредиенты</h2>

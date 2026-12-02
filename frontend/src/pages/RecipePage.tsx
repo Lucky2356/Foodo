@@ -381,14 +381,19 @@ function CookMode({ recipe, method, onClose }: { recipe: Recipe; method: Cooking
 
 function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
   const { gateway, household, reportError, toast, bump } = useApp();
-  const { record } = useCurrentMenu();
+  const { record, loading, error } = useCurrentMenu();
   const members = household?.members ?? [];
   const [target, setTarget] = useState<{ date: string; slot: string } | null>(null);
   const [who, setWho] = useState<string[]>(members.map((m) => m.id));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (who.length === 0 && members.length > 0) setWho(members.map((m) => m.id));
+  }, [members, who.length]);
   const slots = record?.menu.slots.filter((s) => recipe.meal_types.includes(s)) ?? [];
   const dates = [...new Set(record?.menu.meals.map((m) => m.date) ?? [])];
   const add = async () => {
-    if (!record || !target) return;
+    if (!record || !target || busy) return;
+    setBusy(true);
     try {
       await gateway.applyOp(record.id, { op: 'add', date: target.date, slot: target.slot, recipe_id: recipe.id, member_ids: who }, record.revision);
       toast(`«${recipe.name}» добавлено в меню`, { tone: 'success' });
@@ -396,6 +401,8 @@ function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => vo
       onClose();
     } catch (e) {
       reportError(e);
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -404,9 +411,9 @@ function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => vo
       onClose={onClose}
       title="Добавить в меню"
       footer={
-        record ? (
-          <button className="btn primary" disabled={!target || who.length === 0} onClick={() => void add()}>
-            Добавить
+        loading ? undefined : record ? (
+          <button className="btn primary" disabled={busy || !target || who.length === 0} onClick={() => void add()}>
+            {busy ? 'Добавляем…' : 'Добавить'}
           </button>
         ) : (
           <Link className="btn primary" to="/menu" onClick={onClose}>
@@ -415,7 +422,13 @@ function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => vo
         )
       }
     >
-      {!record ? (
+      {loading ? (
+        <Loading />
+      ) : error ? (
+        <Banner tone="error" icon="warn">
+          {error}
+        </Banner>
+      ) : !record ? (
         <p className="muted">Меню ещё нет. Составьте его — тогда это блюдо можно будет добавить в любой день.</p>
       ) : (
         <div className="stack">
