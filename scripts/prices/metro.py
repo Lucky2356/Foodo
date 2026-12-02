@@ -283,7 +283,7 @@ def collect(
                 observation(city, store, o, pid, note)
                 for pid, o in sorted(first.items())
             ]
-        cities_out = [c["name"] for c, _ in everywhere]
+        cities_out = [c for c, _ in everywhere]
     else:
         cities_out = []
         for i, (city, store) in enumerate(targets):
@@ -307,13 +307,16 @@ def collect(
                 observation(city, store, o, pid, store["name"])
                 for pid, o in sorted(chosen.items())
             ]
-            cities_out.append(city["name"])
+            cities_out.append(city)
+    by_city: dict[str, set[str]] = {}
+    for o in observations:
+        by_city.setdefault(o["city_id"], set()).add(o["product_id"])
     summary = {
         "stores_on_site": len(stores),
         "uniform_online_price": uniform,
         "checked": per_city,
         "cities": [
-            {"city": c, "products": len({o["product_id"] for o in observations})}
+            {"city": c["name"], "products": len(by_city.get(c["id"], ()))}
             for c in cities_out
         ],
         "product_urls": len(urls),
@@ -338,6 +341,8 @@ def _js_literals(text: str) -> list[Any]:
             j = i + 1
             while j < n and text[j] != '"':
                 j += 2 if text[j] == "\\" else 1
+            if j >= n:
+                break
             out.append(json.loads(text[i : j + 1]))
             i = j + 1
             continue
@@ -351,6 +356,8 @@ def _js_literals(text: str) -> list[Any]:
                 j += 1
                 while j < n and text[j] != '"':
                     j += 2 if text[j] == "\\" else 1
+                if j >= n:
+                    break
             j += 1
         raw = text[i:j].strip()
         if re.fullmatch(r"-?\d+(?:\.\d+)?(?:e-?\d+)?", raw):

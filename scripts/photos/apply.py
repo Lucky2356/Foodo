@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import urllib.parse
 from pathlib import Path
 
 from PIL import Image
@@ -31,14 +32,23 @@ WIDTH = 800
 THUMB = 400
 
 
+def _same_choice(title: str, credit: dict[str, object]) -> bool:
+    """True when the previously stored credit still matches the choice in selection.json."""
+    if title.startswith(openverse.PREFIX):
+        return False
+    page_url = urllib.parse.unquote(str(credit.get("page_url") or ""))
+    wiki_part = page_url.rsplit("/wiki/", 1)[-1] if "/wiki/" in page_url else ""
+    return wiki_part.replace(" ", "_") == title.replace(" ", "_")
+
+
 def main(argv: list[str]) -> int:
     out = Path(argv[1])
     (out / "photos" / "thumb").mkdir(parents=True, exist_ok=True)
     selection = json.loads(
         (ROOT / "shared/data/photos/selection.json").read_text(encoding="utf-8")
     )
-    # Photos already in the repository keep their reviewed credit: only new choices are downloaded,
-    # so a run makes a few dozen requests to Wikimedia instead of hundreds.
+    # Photos already in the repository keep their reviewed credit only when selection.json still
+    # points to the same choice: changed choices are re-downloaded.
     existing_path = ROOT / "shared/data/photos/credits.json"
     existing = (
         json.loads(existing_path.read_text(encoding="utf-8"))
@@ -52,6 +62,7 @@ def main(argv: list[str]) -> int:
             continue
         if (
             rid in existing
+            and _same_choice(title, existing[rid])
             and (public / f"{rid}.webp").is_file()
             and (public / "thumb" / f"{rid}.webp").is_file()
         ):
