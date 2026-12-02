@@ -188,14 +188,22 @@ export class GuestGateway implements Gateway {
 
   async deleteMember(id: string): Promise<void> {
     const db = await this.db();
-    await db.delete('members', id);
-    const row = (await db.get('kv', 'household')) as GuestHousehold | undefined;
+    const tx = db.transaction(['members', 'kv', 'water', 'habits'], 'readwrite');
+    await tx.objectStore('members').delete(id);
+    const row = (await tx.objectStore('kv').get('household')) as GuestHousehold | undefined;
     if (row?.settings?.slot_members) {
       const slot_members = Object.fromEntries(
         Object.entries(row.settings.slot_members).map(([k, v]) => [k, v.filter((x) => x !== id)]),
       );
-      await db.put('kv', { ...row, settings: { ...row.settings, slot_members } }, 'household');
+      await tx.objectStore('kv').put({ ...row, settings: { ...row.settings, slot_members } }, 'household');
     }
+    for (const key of await tx.objectStore('water').index('by_member').getAllKeys(id)) {
+      await tx.objectStore('water').delete(key);
+    }
+    for (const h of await tx.objectStore('habits').getAll()) {
+      if (h.member_id === id) await tx.objectStore('habits').delete(h.id);
+    }
+    await tx.done;
   }
 
   async listMenus(): Promise<MenuSummary[]> {
@@ -296,7 +304,12 @@ export class GuestGateway implements Gateway {
     } catch (e) {
       toError(e);
     }
-    const next: StoredMenu = { ...stored, menu, revision: menu.revision, updated_at: new Date().toISOString() };
+    // Re-read after async awaits so concurrent shopping/cooking changes are preserved.
+    const latest = await this.stored(menuId);
+    if (latest.revision !== stored.revision) {
+      throw new ApiError('revision_conflict', 'Меню изменилось в другой вкладке. Обновите страницу.', 409);
+    }
+    const next: StoredMenu = { ...latest, menu, revision: menu.revision, updated_at: new Date().toISOString() };
     const db = await this.db();
     await db.put('menus', next);
     return record(next);
