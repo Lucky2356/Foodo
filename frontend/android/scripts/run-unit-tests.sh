@@ -19,8 +19,16 @@ if [ -z "${JUNIT_JARS:-}" ]; then
   fetch() { # path sha256
     local file="$cache/$(basename "$1")"
     if [ ! -f "$file" ]; then
-      curl -sSfL --retry 5 --retry-all-errors --max-time 120 -o "$file.tmp" "https://repo1.maven.org/maven2/$1"
-      mv "$file.tmp" "$file"
+      local cached=""
+      if [ -d "$HOME/.gradle/caches" ]; then
+        cached="$(find "$HOME/.gradle/caches" -name "$(basename "$1")" -type f -print -quit 2>/dev/null || true)"
+      fi
+      if [ -n "$cached" ]; then
+        cp "$cached" "$file"
+      else
+        curl -sSfL --retry 5 --retry-all-errors --max-time 120 -o "$file.tmp" "https://repo1.maven.org/maven2/$1"
+        mv "$file.tmp" "$file"
+      fi
     fi
     echo "$2  $file" | sha256sum -c --quiet - || { rm -f "$file"; echo "Checksum mismatch: $file" >&2; exit 1; }
     printf '%s' "$file"
