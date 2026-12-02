@@ -89,7 +89,7 @@ jobs:
         working-directory: frontend/android
         run: ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest assembleRelease testReleaseUnitTest -PfoodoDebugSignRelease=true
       - name: Updater unit tests without Gradle (plain javac + JUnit)
-        run: frontend/android/scripts/run-unit-tests.sh
+        run: bash frontend/android/scripts/run-unit-tests.sh
       - name: Manifest checks (version, permissions, exported components)
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"

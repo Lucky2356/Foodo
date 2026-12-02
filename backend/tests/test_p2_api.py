@@ -78,7 +78,9 @@ def test_p2_price_share_throttle_not_spent_when_disabled(alice: tuple[APIClient,
 def test_p3_recipe_list_hides_unknown_composition_for_product_exclusions(alice: tuple[APIClient, dict[str, Any]]) -> None:
     ac, _ = alice
     prod = Product.objects.create(id="mystery_item", name="Секретная смесь", department="Другое", category="sauces", composition_known=False)
-    rec = Recipe.objects.create(id="mystery_dish", name="Салат с секретом", category="salad", meal_types=["lunch"], servings=1, source="catalog", visibility="public")
+    rec = Recipe.objects.create(
+        id="mystery_dish", name="Салат с секретом", category="salad", meal_types=["lunch"], servings=1, source="catalog", visibility="public"
+    )
     rec.ingredients.create(product=prod, qty=50, unit="g", order=0)
     RecipeMethod.objects.create(recipe=rec, method_id="raw", name="Без варки", active_min=5, total_min=5, steps=["1"])
     r = ac.get("/api/catalog/recipes/?exclude_products=potato")

@@ -39,13 +39,32 @@ def export_user_data(user: User) -> dict[str, Any]:
                 ],
                 "pantry": list(h.pantry.values("id", "product_id", "qty", "unit", "location", "expires")),
                 "prices": list(
-                    h.prices.values("id", "product_id", "price_kop", "package_size", "package_unit", "loose", "currency", "available", "chain_id", "observed_on", "source", "kind")
+                    h.prices.values(
+                        "id",
+                        "product_id",
+                        "price_kop",
+                        "package_size",
+                        "package_unit",
+                        "loose",
+                        "currency",
+                        "available",
+                        "chain_id",
+                        "observed_on",
+                        "source",
+                        "kind",
+                    )
                 ),
                 "favorites": list(h.favorites.values_list("recipe_id", flat=True)),
                 "custom_recipes": [recipe_to_json(r) for r in h.recipes.prefetch_related("ingredients", "methods")],
                 "water": list(h.water.values("id", "member_id", "amount_ml", "local_date")),
                 "habits": [
-                    {"id": x.id, "member_id": x.member_id, "name": x.name, "archived": x.archived, "marks": [d.isoformat() for d in x.marks.values_list("local_date", flat=True)]}
+                    {
+                        "id": x.id,
+                        "member_id": x.member_id,
+                        "name": x.name,
+                        "archived": x.archived,
+                        "marks": [d.isoformat() for d in x.marks.values_list("local_date", flat=True)],
+                    }
                     for x in h.habits.all()
                 ],
             }
