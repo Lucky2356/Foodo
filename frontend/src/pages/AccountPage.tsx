@@ -137,17 +137,31 @@ function readTransfer(userId: number): string | null {
 }
 
 function GuestTransfer() {
-  const { user, reportError, toast, refreshHousehold, bump } = useApp();
+  const { user, reportError, toast, refreshHousehold, bump, activeHouseholdId: householdId } = useApp();
   const [guest, setGuest] = useState<GuestExport | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [resolution, setResolution] = useState<{ members: Record<string, string>; menus: Record<string, string> }>({ members: {}, menus: {} });
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(false);
-  const { activeHouseholdId: householdId } = useApp();
   const transferredAt = user ? readTransfer(user.id) : null;
   useEffect(() => {
-    void exportGuestData().then((d) => setGuest(d.members.length + d.menus.length + d.pantry.length > 0 ? d : null));
+    void exportGuestData().then((d) => {
+      const total =
+        d.members.length +
+        d.menus.length +
+        d.pantry.length +
+        d.prices.length +
+        d.favorites.length +
+        d.custom_recipes.length +
+        d.water.length +
+        d.habits.length;
+      setGuest(total > 0 ? d : null);
+    });
   }, []);
+  useEffect(() => {
+    setPreview(null);
+    setResolution({ members: {}, menus: {} });
+  }, [householdId]);
   if (!guest || !householdId || !user) return null;
   if (transferredAt && !again) {
     return (
@@ -196,11 +210,13 @@ function GuestTransfer() {
       setBusy(false);
     }
   };
+  const extraCount = guest.prices.length + guest.favorites.length + guest.custom_recipes.length + guest.water.length + guest.habits.length;
   return (
     <section className="card stack">
       <h2>Перенести гостевые данные</h2>
       <p className="muted small">
-        На этом устройстве есть данные гостевого режима: участников {guest.members.length}, меню {guest.menus.length}, остатков {guest.pantry.length}. Они передаются на сервер только после вашего подтверждения.
+        На этом устройстве есть данные гостевого режима: участников {guest.members.length}, меню {guest.menus.length}, остатков {guest.pantry.length}
+        {extraCount > 0 ? ', а также цены, избранное, свои рецепты или записи трекера' : ''}. Они передаются на сервер только после вашего подтверждения.
       </p>
       {!preview ? (
         <button className="btn" onClick={() => void doPreview()} disabled={busy}>
@@ -258,7 +274,7 @@ function GuestTransfer() {
 }
 
 function AccountSettings() {
-  const { user, logout, login, reportError, toast, household, activeHouseholdId, setActiveHousehold } = useApp();
+  const { user, logout, clearSession, login, reportError, toast, household, activeHouseholdId, setActiveHousehold } = useApp();
   const navigate = useNavigate();
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
@@ -403,7 +419,7 @@ function AccountSettings() {
             onClick={async () => {
               try {
                 await account.deleteAccount(deletePw, deleteWord);
-                await logout().catch(() => undefined);
+                await clearSession();
                 toast('Аккаунт удалён', { tone: 'success' });
                 navigate('/');
               } catch (e) {
