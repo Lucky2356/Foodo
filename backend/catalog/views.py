@@ -143,12 +143,7 @@ class RecipeListView(APIView):
                 blocked = False
                 for ing in recipe["ingredients"]:
                     c = product_closure(catalog, ing["product"])
-                    if (
-                        c.product_ids & excluded_products
-                        or c.categories & excluded_categories
-                        or c.allergens & excluded_allergens
-                        or (excluded_allergens and not c.composition_known)
-                    ):
+                    if c.product_ids & excluded_products or c.categories & excluded_categories or c.allergens & excluded_allergens or not c.composition_known:
                         blocked = True
                         break
                 if blocked:

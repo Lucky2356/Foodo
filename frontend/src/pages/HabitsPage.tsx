@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { Member } from '../engine';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
-import { Empty, Loading, PageHead, Segmented } from '../ui/kit';
+import { Banner, Empty, Loading, PageHead, Segmented } from '../ui/kit';
 import { addDaysIso, dayMonth, localDate, timeZoneName, weekdayShort } from '../lib/dates';
 import { num } from '../lib/format';
 
@@ -11,6 +11,7 @@ function WaterCard({ member }: { member: Member }) {
   const { gateway, reportError, toast } = useApp();
   const water = useLoad(() => gateway.water(member.id, 7), [gateway, member.id]);
   const goal = member.water_goal_ml ?? 2000;
+  const safeGoal = goal > 0 ? goal : 2000;
   const today = water.data?.today ?? localDate(member.timezone ?? 'Europe/Moscow');
   const total = water.data?.totals[today] ?? 0;
   const add = async (ml: number) => {
@@ -31,20 +32,25 @@ function WaterCard({ member }: { member: Member }) {
     }
   };
   const days = Array.from({ length: 7 }, (_, i) => addDaysIso(today, i - 6));
-  const max = Math.max(goal, ...days.map((d) => water.data?.totals[d] ?? 0));
+  const max = Math.max(1, safeGoal, ...days.map((d) => water.data?.totals[d] ?? 0));
   return (
     <section className="card stack">
       <div className="row" style={{ ['--gap' as string]: '18px' }}>
-        <div className="ring" style={{ ['--p' as string]: String(Math.min(100, Math.round((total / goal) * 100))) }}>
+        <div className="ring" style={{ ['--p' as string]: String(Math.min(100, Math.round((total / safeGoal) * 100))) }}>
           <span>{num(total / 1000, 2)} л</span>
         </div>
         <div className="grow">
           <h2 className="h3">Вода сегодня</h2>
           <p className="muted small">
-            Цель {num(goal / 1000, 1)} л · день по времени: {timeZoneName(member.timezone ?? 'Europe/Moscow')}
+            Цель {num(safeGoal / 1000, 1)} л · день по времени: {timeZoneName(member.timezone ?? 'Europe/Moscow')}
           </p>
         </div>
       </div>
+      {water.error && (
+        <Banner tone="error" icon="warn">
+          {water.error}
+        </Banner>
+      )}
       <div className="row wrap">
         {[150, 250, 330, 500].map((ml) => (
           <button key={ml} className={`btn ${ml === 250 ? 'primary' : ''}`} onClick={() => void add(ml)}>
@@ -62,7 +68,7 @@ function WaterCard({ member }: { member: Member }) {
           const v = water.data?.totals[d] ?? 0;
           return (
             <div key={d} className="grow" style={{ display: 'grid', justifyItems: 'center', gap: 4 }}>
-              <div title={`${num(v)} мл`} style={{ width: '100%', maxWidth: 34, height: Math.max(4, (v / max) * 64), borderRadius: 8, background: v >= goal ? 'var(--primary)' : 'var(--surface-3)' }} />
+              <div title={`${num(v)} мл`} style={{ width: '100%', maxWidth: 34, height: Math.max(4, (v / max) * 64), borderRadius: 8, background: v >= safeGoal ? 'var(--primary)' : 'var(--surface-3)' }} />
               <span className="tiny muted">{weekdayShort(d)}</span>
             </div>
           );
@@ -90,6 +96,7 @@ export default function HabitsPage() {
         </Empty>
       </>
     );
+  const member = members.find((m) => m.id === who) ?? (members[0] as Member);
   const addHabit = async (habitName: string) => {
     const clean = habitName.trim();
     if (!clean) return;
@@ -101,7 +108,6 @@ export default function HabitsPage() {
       reportError(err);
     }
   };
-  const member = members.find((m) => m.id === who) ?? (members[0] as Member);
   const today = localDate(member.timezone ?? 'Europe/Moscow');
   const days = Array.from({ length: 14 }, (_, i) => addDaysIso(today, i - 13));
   const mine = (habits.data ?? []).filter((h) => h.member_id === member.id);
@@ -112,7 +118,12 @@ export default function HabitsPage() {
       <WaterCard key={member.id} member={member} />
       <section className="card stack">
         <h2 className="h3">Привычки</h2>
-        {mine.length === 0 && (
+        {habits.error && (
+          <Banner tone="error" icon="warn">
+            {habits.error}
+          </Banner>
+        )}
+        {!habits.loading && !habits.error && mine.length === 0 && (
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
             <p className="muted small">Пока привычек нет. Добавьте свою или начните с готовой:</p>
             <div className="chips">

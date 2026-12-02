@@ -85,11 +85,11 @@ jobs:
           npm ci --no-audit --no-fund
           FOODO_VERSION="$(tr -d '[:space:]' < ../VERSION)" npx vite build --mode android
           npx cap sync android
-      - name: Updater unit tests without Gradle (plain javac + JUnit)
-        run: frontend/android/scripts/run-unit-tests.sh
       - name: Debug APK, minified release APK (debug key), unit tests
         working-directory: frontend/android
         run: ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest assembleRelease testReleaseUnitTest -PfoodoDebugSignRelease=true
+      - name: Updater unit tests without Gradle (plain javac + JUnit)
+        run: bash frontend/android/scripts/run-unit-tests.sh
       - name: Manifest checks (version, permissions, exported components)
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"

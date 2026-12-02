@@ -73,9 +73,13 @@ export function detectCity(): Promise<{ city: City; km: number }> {
     }
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const found = nearestCity(await loadCities(), pos.coords.latitude, pos.coords.longitude);
-        if (!found) reject(new Error('Не удалось определить город.'));
-        else resolve(found);
+        try {
+          const found = nearestCity(await loadCities(), pos.coords.latitude, pos.coords.longitude);
+          if (!found) reject(new Error('Не удалось определить город.'));
+          else resolve(found);
+        } catch (e) {
+          reject(e instanceof Error ? e : new Error('Не удалось определить город.'));
+        }
       },
       (err) => reject(new Error(err.code === err.PERMISSION_DENIED ? 'Доступ к местоположению запрещён. Выберите город вручную.' : 'Не удалось определить местоположение.')),
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60 * 60 * 1000 },

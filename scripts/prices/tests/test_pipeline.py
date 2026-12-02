@@ -327,6 +327,52 @@ def test_metro_stores_from_the_page_state_one_per_city() -> None:
         ("Москва", 10),
         ("Новосибирск", 44),
     ]
+    # Unterminated string literal stops cleanly without raising JSONDecodeError.
+    assert metro._js_literals('1,"ok","broken') == [1, "ok"]
+
+
+def test_metro_collect_counts_products_per_city(monkeypatch) -> None:
+    from scripts.prices import metro
+
+    pages_by_store = {
+        "10": {
+            "kartofel": '<script type="application/ld+json">{"@type":"Product","name":"Картофель 1кг","offers":{"@type":"Offer","priceCurrency":"RUB","price":50}}</script>',
+            "moloko": '<script type="application/ld+json">{"@type":"Product","name":"Молоко 3,2% 1л","offers":{"@type":"Offer","priceCurrency":"RUB","price":100}}</script>',
+        },
+        "44": {
+            "kartofel": '<script type="application/ld+json">{"@type":"Product","name":"Картофель 1кг","offers":{"@type":"Offer","priceCurrency":"RUB","price":60}}</script>',
+            "moloko": "<html>not in stock</html>",
+        },
+    }
+
+    class StoreAwareFetcher:
+        requests = 0
+
+        def __init__(self, base, delay=0, cookies=None) -> None:
+            self.cookies = cookies
+
+        def text(self, url: str) -> str:
+            if "sitemap" in url:
+                return "<loc>https://online.metro-cc.ru/products/kartofel-1kg</loc><loc>https://online.metro-cc.ru/products/moloko-1l</loc>"
+            sid = next(
+                (c.value for c in self.cookies if c.name == "metroStoreId"), "10"
+            )
+            body = pages_by_store[sid]["kartofel" if "kartofel" in url else "moloko"]
+            return (
+                "<script>window.__NUXT__=(function(){return {tradecenter:{list:["
+                '{id:1,store_id:10,name:"М1",address:"г. Москва, ш. 1"},'
+                '{id:2,store_id:44,name:"Н1",address:"г. Новосибирск, ул. 2"}'
+                "]}}}());</script>" + body
+            )
+
+    monkeypatch.setattr(metro, "Fetcher", StoreAwareFetcher)
+    obs, summary = metro.collect(PRODUCTS, CITIES, per_product=1, max_cities=2)
+    assert not summary["uniform_online_price"]
+    assert summary["cities"] == [
+        {"city": "Москва", "products": 2},
+        {"city": "Новосибирск", "products": 1},
+    ]
+    assert len(obs) == 3
 
 
 def test_a_collected_chain_drops_its_old_check_only_status() -> None:

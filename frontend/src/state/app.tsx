@@ -43,6 +43,7 @@ interface AppState {
   reportError: (e: unknown) => void;
   /** householdId: open this family right away (after accepting an invitation). */
   login: (user: AccountUser, householdId?: string) => Promise<void>;
+  clearSession: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -223,8 +224,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser(u);
   }, []);
 
-  const logout = useCallback(async () => {
+  const clearSession = useCallback(async () => {
     const scope = user ? `account-${user.id}` : null;
+    if (scope) await dropCache(scope);
+    setHousehold(null);
+    setUser(null);
+  }, [user]);
+
+  const logout = useCallback(async () => {
     try {
       await account.logout();
     } catch (e) {
@@ -234,10 +241,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) throw e;
     }
     // The account's offline copy is wiped; guest data on this device is untouched.
-    if (scope) await dropCache(scope);
-    setHousehold(null);
-    setUser(null);
-  }, [user]);
+    await clearSession();
+  }, [clearSession]);
 
   const value: AppState = {
     ready,
@@ -263,6 +268,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dismissToast,
     reportError,
     login,
+    clearSession,
     logout,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

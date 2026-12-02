@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from scripts.photos.apply import _same_choice
 from scripts.photos.commons import acceptable, author_name, license_link
 
 
@@ -103,3 +104,12 @@ def test_retry_queries_replace_the_earlier_ones(tmp_path: Path) -> None:
     q = queries(tmp_path)
     assert q["shchi"] == ["category:Shchi", "sauerkraut soup"]
     assert q["borshch"] == ["borscht"] and q["uha"] == ["ukha"]
+
+
+def test_same_choice_detects_changed_selection() -> None:
+    credit = {
+        "page_url": "https://commons.wikimedia.org/wiki/File:%D0%9F%D0%B8%D1%80%D0%BE%D0%B3_02.jpg"
+    }
+    assert _same_choice("File:Пирог 02.jpg", credit)
+    assert not _same_choice("File:Другой.jpg", credit)
+    assert not _same_choice("openverse:abc", credit)

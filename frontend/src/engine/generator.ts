@@ -487,7 +487,7 @@ class Planner {
       score -= (costWeight * this.estimateCost(recipeId, total)) / budgetPerMeal;
     }
     score -= this.energyPenalty(recipeId, slot, portions, people);
-    if (s.vitamins.enabled) {
+    if (s.vitamins.enabled && people.length > 0) {
       // Averaged per participant. Coverage above the target adds nothing (the gain saturates).
       score += (SCORE.vitamins * this.vitaminGain(state, recipeId, portions, people)) / people.length;
     }

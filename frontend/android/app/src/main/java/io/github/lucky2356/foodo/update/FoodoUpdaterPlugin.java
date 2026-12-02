@@ -182,6 +182,12 @@ public class FoodoUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        cancelled.set(true);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void install(PluginCall call) {
         final File apk = verifiedApk;
         final UpdatePolicy.Decision update = verifiedFor;

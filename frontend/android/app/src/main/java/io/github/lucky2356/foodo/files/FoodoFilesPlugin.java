@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
@@ -19,6 +20,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Saving exports (JSON backup, PDF, XLSX) from the WebView. Android's WebView ignores
@@ -41,6 +43,13 @@ public class FoodoFilesPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         worker.shutdown();
+    }
+
+    private void releaseSavedCall(PluginCall call) {
+        Bridge bridge = getBridge();
+        if (bridge != null && call != null) {
+            bridge.releaseCall(call);
+        }
     }
 
     @PluginMethod
@@ -75,29 +84,41 @@ public class FoodoFilesPlugin extends Plugin {
             JSObject cancelled = new JSObject();
             cancelled.put("saved", false);
             call.resolve(cancelled);
-            getBridge().releaseCall(call);
+            releaseSavedCall(call);
             return;
         }
-        worker.execute(() -> {
-            try {
-                byte[] bytes = Base64.decode(call.getString("base64"), Base64.DEFAULT);
-                try (OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
-                    if (out == null) {
-                        throw new IOException("No output stream for the chosen file");
+        String data = call.getString("base64");
+        if (data == null || worker.isShutdown()) {
+            call.reject("Could not write the file", data == null ? "INVALID" : "WRITE_FAILED");
+            releaseSavedCall(call);
+            return;
+        }
+        try {
+            worker.execute(() -> {
+                try {
+                    byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+                    try (OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+                        if (out == null) {
+                            throw new IOException("No output stream for the chosen file");
+                        }
+                        out.write(bytes);
                     }
-                    out.write(bytes);
+                    JSObject saved = new JSObject();
+                    saved.put("saved", true);
+                    call.resolve(saved);
+                } catch (IOException | RuntimeException e) {
+                    Logger.error(TAG, "Saving failed", e);
+                    call.reject("Could not write the file", "WRITE_FAILED");
+                } finally {
+                    // startActivityForResult saved the call (with the file data); free it.
+                    releaseSavedCall(call);
                 }
-                JSObject saved = new JSObject();
-                saved.put("saved", true);
-                call.resolve(saved);
-            } catch (IOException | IllegalArgumentException | SecurityException e) {
-                Logger.error(TAG, "Saving failed", e);
-                call.reject("Could not write the file", "WRITE_FAILED");
-            } finally {
-                // startActivityForResult saved the call (with the file data); free it.
-                getBridge().releaseCall(call);
-            }
-        });
+            });
+        } catch (RejectedExecutionException e) {
+            Logger.error(TAG, "Saving rejected after shutdown", e);
+            call.reject("Could not write the file", "WRITE_FAILED");
+            releaseSavedCall(call);
+        }
     }
 
     /** A plain file name: no path separators or control characters, at most 120 characters. */

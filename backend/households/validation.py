@@ -64,8 +64,8 @@ def validate_plan_settings(data: Any) -> JSON:
     if not isinstance(s["diet_mode"], str) or s["diet_mode"] not in DIETS:
         _fail("diet_mode", "Неизвестный режим питания.")
     s["equipment"] = _str_list(s["equipment"], "equipment", EQUIPMENT_IDS)
-    s["max_total_min"] = _int(s["max_total_min"], "max_total_min", 5, 600, nullable=True)
-    s["max_total_min_weekend"] = _int(s["max_total_min_weekend"], "max_total_min_weekend", 5, 600, nullable=True)
+    s["max_total_min"] = _int(s["max_total_min"], "max_total_min", 5, 1440, nullable=True)
+    s["max_total_min_weekend"] = _int(s["max_total_min_weekend"], "max_total_min_weekend", 5, 1440, nullable=True)
     s["cuisines"] = _str_list(s["cuisines"], "cuisines", max_len=20)
     r = s["repeat"]
     if not isinstance(r, dict) or not isinstance(r.get("mode"), str) or r.get("mode") not in REPEATS:

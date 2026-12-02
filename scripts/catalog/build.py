@@ -601,8 +601,7 @@ def build(write: bool) -> int:
         else {}
     )
     for r in recs_doc["recipes"]:
-        if r["id"] in credits:
-            r["image"] = credits[r["id"]]
+        r["image"] = credits.get(r["id"])
     print(
         f"products: {len(prods_doc['products'])}, recipes: {len(recs_doc['recipes'])} ({len(new_recipes)} from sources)"
     )
@@ -629,5 +628,9 @@ def build(write: bool) -> int:
     return 0
 
 
+def main(argv: list[str]) -> int:
+    return build(write="--check" not in argv[1:])
+
+
 if __name__ == "__main__":
-    sys.exit(build(write="--check" not in sys.argv[1:]))
+    sys.exit(main(sys.argv))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from .basics import is_iso_date, iso_weekday
@@ -63,6 +64,20 @@ def _normalise_batches(menu: JSON) -> None:
         b["portions"] = totals.get(b["id"], 0)
 
 
+def _apply_given_portions(target: dict[str, float], people: list[JSON], given_portions: Any) -> None:
+    if given_portions is None:
+        return
+    if not isinstance(given_portions, dict):
+        raise EngineError("invalid_op", "Порции должны быть объектом {участник: порция}.")
+    for m in people:
+        given = given_portions.get(m["id"])
+        if given is None:
+            continue
+        if not isinstance(given, (int, float)) or isinstance(given, bool) or not (0.25 <= given <= 3):
+            raise EngineError("invalid_portion", "Порция должна быть от 0,25 до 3 стандартных порций.")
+        target[m["id"]] = given
+
+
 def _check_manual_choice(
     menu: JSON, catalog: Catalog, recipe_id: str, method_id: str | None, people: list[JSON], slot: str, keep_batch: str | None = None
 ) -> JSON:
@@ -95,13 +110,22 @@ def _check_manual_choice(
     return method
 
 
-def _new_batch_for(menu: JSON, catalog: Catalog, recipe_id: str, method_id: str, date: str, slot: str) -> JSON:
+def _can_reuse_batch_id(menu: JSON, preferred_id: Any) -> bool:
+    return (
+        isinstance(preferred_id, str)
+        and re.fullmatch(r"b[A-Za-z0-9._-]{1,40}", preferred_id) is not None
+        and all(b["id"] != preferred_id for b in menu["batches"])
+    )
+
+
+def _new_batch_for(menu: JSON, catalog: Catalog, recipe_id: str, method_id: str, date: str, slot: str, preferred_id: Any = None) -> JSON:
     recipe = catalog.recipes.get(recipe_id)
     if recipe is None:
         raise EngineError("recipe_not_found", "Рецепт не найден.")
+    batch_id = preferred_id if _can_reuse_batch_id(menu, preferred_id) else _next_id(f"b{menu['revision'] + 1}.", [b["id"] for b in menu["batches"]])
     batch = {
-        # Never reused within a menu: a «приготовлено» mark stored by batch id must not move to another dish.
-        "id": _next_id(f"b{menu['revision'] + 1}.", [b["id"] for b in menu["batches"]]),
+        # Never reused within a menu unless explicitly restoring a removed/replaced batch on Undo.
+        "id": batch_id,
         "recipe_id": recipe_id,
         "recipe_version": recipe["version"],
         "method_id": method_id,
@@ -244,13 +268,16 @@ def apply_menu_op(menu: JSON, op: JSON, ctx: JSON) -> JSON:
             recipe_id = pick["recipe_id"]
             method_id = pick["method_id"]
         method = _check_manual_choice(nxt, catalog, recipe_id, method_id, people, meal["slot"], current["id"])
-        batch = _new_batch_for(nxt, catalog, recipe_id, method["id"], meal["date"], meal["slot"])
+        batch = _new_batch_for(nxt, catalog, recipe_id, method["id"], meal["date"], meal["slot"], op.get("batch_id"))
         item["batch_id"] = batch["id"]
-        # A calorie target is met by the portion size, which depends on the dish: recompute it.
-        fresh = member_portions(_plan_request(nxt, ctx, nxt["seed"]), catalog, people, recipe_id, meal["slot"])
-        for m in people:
-            if m["portion_mode"] == "target" and m.get("kcal_target"):
-                item["portions"][m["id"]] = fresh[m["id"]]
+        if op.get("portions") is not None:
+            _apply_given_portions(item["portions"], people, op.get("portions"))
+        else:
+            # A calorie target is met by the portion size, which depends on the dish: recompute it.
+            fresh = member_portions(_plan_request(nxt, ctx, nxt["seed"]), catalog, people, recipe_id, meal["slot"])
+            for m in people:
+                if m["portion_mode"] == "target" and m.get("kcal_target"):
+                    item["portions"][m["id"]] = fresh[m["id"]]
     elif kind == "set_portion":
         _, item = _find_item(nxt, op["item_id"])
         if op["member_id"] not in item["portions"]:
@@ -345,18 +372,9 @@ def apply_menu_op(menu: JSON, op: JSON, ctx: JSON) -> JSON:
             None,
         )
         method = _check_manual_choice(nxt, catalog, op["recipe_id"], op.get("method_id"), people, meal["slot"], existing["id"] if existing else None)
-        batch = existing or _new_batch_for(nxt, catalog, op["recipe_id"], method["id"], meal["date"], meal["slot"])
+        batch = existing or _new_batch_for(nxt, catalog, op["recipe_id"], method["id"], meal["date"], meal["slot"], op.get("batch_id"))
         portions = member_portions(_plan_request(nxt, ctx, nxt["seed"]), catalog, people, op["recipe_id"], meal["slot"])
-        given_portions = op.get("portions") or {}
-        if not isinstance(given_portions, dict):
-            raise EngineError("invalid_op", "Порции должны быть объектом {участник: порция}.")
-        for m in people:
-            given = given_portions.get(m["id"])
-            if given is None:
-                continue
-            if not isinstance(given, (int, float)) or isinstance(given, bool) or not (0.25 <= given <= 3):
-                raise EngineError("invalid_portion", "Порция должна быть от 0,25 до 3 стандартных порций.")
-            portions[m["id"]] = given
+        _apply_given_portions(portions, people, op.get("portions"))
         meal["items"].append(
             {
                 "id": _next_id("i", [i["id"] for _, i in _all_items(nxt)]),

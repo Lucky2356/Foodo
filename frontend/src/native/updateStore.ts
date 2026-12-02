@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { checkForUpdate, downloadUpdate, getAppInfo, installUpdate, onInstallStatus, openInstallSettings } from './updater';
+import { cancelUpdateDownload, checkForUpdate, downloadUpdate, getAppInfo, installUpdate, onInstallStatus, openInstallSettings } from './updater';
 import type { AppInfo } from './updater';
 import { errorCode, installStatusMessage, noUpdateMessage, readAutoCheck, shouldAutoCheck, updateErrorMessage, writeAutoCheck } from './updateLogic';
 
@@ -37,6 +37,8 @@ export interface UpdateState {
 let state: UpdateState = { info: null, phase: { kind: 'idle' }, autoCheck: readAutoCheck(), lastCheckedAt: null, dismissedVersion: null };
 const listeners = new Set<() => void>();
 let installInFlight = false;
+let downloadToken = 0;
+let beforeDownload: Extract<UpdatePhase, { kind: 'available' }> | null = null;
 let installReturnTimer: ReturnType<typeof setTimeout> | null = null;
 let installTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -120,16 +122,35 @@ export async function startUpdate(): Promise<void> {
   const canInstall = needsDownload || phase.kind === 'needsPermission' || phase.kind === 'installing' || (phase.kind === 'error' && phase.retry === 'install');
   if (!canInstall) return;
   if (needsDownload) {
+    const token = ++downloadToken;
+    beforeDownload = phase.kind === 'available' ? phase : null;
     set({ phase: { kind: 'downloading', version, downloaded: 0, total: phase.kind === 'available' ? phase.size : 0 } });
     try {
-      await downloadUpdate((p) => set({ phase: { kind: 'downloading', version, downloaded: p.downloaded, total: p.total } }));
+      await downloadUpdate((p) => {
+        if (token === downloadToken && state.phase.kind === 'downloading') {
+          set({ phase: { kind: 'downloading', version, downloaded: p.downloaded, total: p.total } });
+        }
+      });
+      if (token !== downloadToken) return;
     } catch (e) {
+      if (token !== downloadToken) return;
       // A file that failed verification is deleted by the plugin; only a new check can help.
       set({ phase: updateError(updateErrorMessage(e), version, errorCode(e) === 'VERIFY_FAILED' ? null : 'download') });
       return;
     }
+    if (token !== downloadToken) return;
   }
   await install(version);
+}
+
+export function cancelDownload(): void {
+  if (state.phase.kind !== 'downloading') return;
+  const version = state.phase.version;
+  downloadToken += 1;
+  void cancelUpdateDownload().catch(() => undefined);
+  const prev = beforeDownload;
+  beforeDownload = null;
+  set({ phase: prev && prev.version === version ? prev : { kind: 'idle' } });
 }
 
 async function install(version: string): Promise<void> {
@@ -197,6 +218,11 @@ async function resumeAfterSettings(): Promise<void> {
 }
 
 export function dismiss(): void {
+  if (state.phase.kind === 'downloading') {
+    downloadToken += 1;
+    void cancelUpdateDownload().catch(() => undefined);
+  }
+  beforeDownload = null;
   set({ dismissedVersion: versionOf(state.phase), phase: { kind: 'idle' } });
 }
 

@@ -83,7 +83,7 @@ export function availableDisplayUnits(product: Product): RecipeUnit[] {
   if (hasVolume) units.push('ml', 'l');
   if (product.piece_g || product.base_unit === 'pcs') units.push('pcs');
   for (const spoon of ['tbsp', 'tsp', 'pinch'] as const) {
-    if (product.spoon_g?.[spoon] && (product.base_unit === 'g' || product.density_g_ml)) units.push(spoon);
+    if (product.spoon_g?.[spoon] && (product.base_unit === 'g' || product.density_g_ml || product.piece_g)) units.push(spoon);
   }
   return units;
 }

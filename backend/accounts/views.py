@@ -25,7 +25,7 @@ from rest_framework.views import APIView
 from common.errors import ApiError
 from common.throttles import LoginIdentityThrottle, LoginThrottle, PasswordResetThrottle, RegisterThrottle
 from households.export import export_user_data
-from households.models import Household, Membership
+from households.models import Household, Invitation, Membership
 
 
 def user_json(user: User) -> dict[str, Any]:
@@ -207,6 +207,7 @@ class AccountDeleteView(APIView):
         if not user.check_password(str(request.data.get("password", ""))):
             raise ApiError("invalid_password", "Пароль указан неверно.", 400)
         with transaction.atomic():
+            Invitation.objects.filter(accepted_by=user).delete()
             Household.objects.filter(owner=user).delete()
             user.delete()
         logout(request)

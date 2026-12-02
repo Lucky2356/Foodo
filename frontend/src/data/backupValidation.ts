@@ -46,7 +46,9 @@ function menuProblem(m: unknown): string | null {
   if (!isObj(menu.settings) || !isObj(menu.snapshot)) return 'настройки или снимок рецептов повреждены';
   const batches = new Set((menu.batches as unknown[]).map((b) => (isObj(b) ? b.id : null)));
   for (const meal of menu.meals as unknown[]) {
-    if (!isObj(meal) || !Array.isArray(meal.items)) return 'приём пищи повреждён';
+    if (!isObj(meal) || !Array.isArray(meal.items) || typeof meal.date !== 'string' || !isIsoDate(meal.date) || typeof meal.slot !== 'string' || !meal.slot) {
+      return 'приём пищи повреждён';
+    }
     for (const item of meal.items as unknown[]) {
       if (!isObj(item) || !isObj(item.portions) || batches.has(item.batch_id) === false) return 'блюдо ссылается на несуществующую партию';
     }

@@ -247,7 +247,7 @@ def compute_shopping(
                     buy_pkg = {"size": own["size"], "unit": own["unit"], "base": own_base}
                 else:
                     buy_pkg = None
-                count = math.ceil(effective / buy_pkg["base"] - 1e-9) if buy_pkg and effective > 0 else 0
+                count = math.ceil(effective / buy_pkg["base"] - 1e-6) if buy_pkg and effective > 0 else 0
                 line["package"] = {"size": buy_pkg["size"], "unit": buy_pkg["unit"], "count": count} if buy_pkg else None
                 if buy_pkg:
                     line["buy_qty"] = clean_qty(count * buy_pkg["base"])

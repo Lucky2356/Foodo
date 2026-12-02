@@ -36,6 +36,7 @@ interface FoodoUpdaterPlugin {
   getInfo(): Promise<AppInfo>;
   check(): Promise<CheckResult>;
   download(): Promise<{ version: string }>;
+  cancelDownload(): Promise<void>;
   install(): Promise<{ started: boolean }>;
   openInstallSettings(): Promise<void>;
   addListener(eventName: 'downloadProgress', listener: (event: DownloadProgress) => void): Promise<PluginListenerHandle>;
@@ -67,6 +68,11 @@ export async function downloadUpdate(onProgress: (p: DownloadProgress) => void):
   } finally {
     await handle.remove();
   }
+}
+
+export async function cancelUpdateDownload(): Promise<void> {
+  if (!updaterAvailable()) return;
+  await FoodoUpdater.cancelDownload();
 }
 
 /** Opens Android's install confirmation for the verified APK. */

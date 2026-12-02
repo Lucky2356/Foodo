@@ -11,6 +11,7 @@ from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework.exceptions import Throttled
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -181,6 +182,12 @@ class InvitationView(APIView):
 
     def delete(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, OWNER)
+        invitation_id = request.data.get("invitation_id")
+        if invitation_id is not None:
+            if not isinstance(invitation_id, int) or isinstance(invitation_id, bool):
+                raise ApiError("validation_error", "Укажите идентификатор приглашения.")
+            Invitation.objects.filter(household=h, pk=invitation_id, accepted_by__isnull=True).delete()
+            return Response(status=204)
         user_id = request.data.get("user_id")
         if not isinstance(user_id, int) or isinstance(user_id, bool):
             raise ApiError("validation_error", "Укажите идентификатор пользователя.")
@@ -202,7 +209,8 @@ class AcceptInvitationView(APIView):
         with transaction.atomic():
             Membership.objects.get_or_create(household=inv.household, user=request.user, defaults={"role": inv.role})
             inv.accepted_by = request.user
-            inv.save(update_fields=["accepted_by"])
+            inv.expires_at = timezone.now()
+            inv.save(update_fields=["accepted_by", "expires_at"])
         return Response({"household_id": str(inv.household_id)})
 
 
@@ -210,7 +218,7 @@ class MenuListView(APIView):
     throttle_scope = None
 
     def get_throttles(self):  # type: ignore[no-untyped-def]
-        return [GenerateThrottle()] if self.request.method == "POST" else super().get_throttles()
+        return [*super().get_throttles(), GenerateThrottle()] if self.request.method == "POST" else super().get_throttles()
 
     def get(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid)
@@ -375,9 +383,6 @@ class PantryDetailView(APIView):
 
 
 class PriceListView(APIView):
-    def get_throttles(self):  # type: ignore[no-untyped-def]
-        return [PriceShareThrottle()] if self.request.method == "POST" else super().get_throttles()
-
     def get(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid)
         return Response({"own": [services.price_entry_json(e) for e in h.prices.all()], "profile": services.price_profile(h)})
@@ -392,6 +397,10 @@ class PriceListView(APIView):
         if h.prices.count() + len(rows) > MAX_PRICES:
             raise ApiError("limit", "Слишком много своих цен: удалите старые.")
         fields = [price_fields(r) for r in rows]
+        if h.share_prices and h.city_id:
+            throttle = PriceShareThrottle()
+            if not throttle.allow_request(request, self):
+                raise Throttled(wait=throttle.wait())
         shared = 0
         with transaction.atomic():
             created = [PriceEntry.objects.create(household=h, **f) for f in fields]
@@ -522,7 +531,7 @@ class WaterDetailView(APIView):
 
 
 def habit_json(habit: Habit, days: int = 30) -> JSON:
-    since = date.today() - timedelta(days=days)
+    since = services.local_today(habit.member) - timedelta(days=days)
     return {
         "id": habit.id,
         "member_id": habit.member_id,
@@ -535,7 +544,7 @@ def habit_json(habit: Habit, days: int = 30) -> JSON:
 class HabitListView(APIView):
     def get(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid)
-        return Response([habit_json(x) for x in h.habits.filter(archived=False)])
+        return Response([habit_json(x) for x in h.habits.filter(archived=False).select_related("member").prefetch_related("marks")])
 
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
@@ -550,6 +559,26 @@ class HabitListView(APIView):
 
 
 class HabitDetailView(APIView):
+    def patch(self, request: Request, hid: str, habit_id: str) -> Response:
+        h, _ = household_for(request, hid, WRITE)
+        habit = get_object_or_404(Habit.objects.select_related("member"), pk=habit_id, household=h)
+        fields: list[str] = []
+        if "name" in request.data:
+            raw_name = request.data["name"]
+            name = raw_name.strip() if isinstance(raw_name, str) else ""
+            if not name or len(name) > 80:
+                raise ApiError("validation_error", "Название привычки — от 1 до 80 символов.")
+            habit.name = name
+            fields.append("name")
+        if "archived" in request.data:
+            if not isinstance(request.data["archived"], bool):
+                raise ApiError("validation_error", "Параметр archived должен быть логическим значением.")
+            habit.archived = request.data["archived"]
+            fields.append("archived")
+        if fields:
+            habit.save(update_fields=fields)
+        return Response(habit_json(habit))
+
     def delete(self, request: Request, hid: str, habit_id: str) -> Response:
         h, _ = household_for(request, hid, WRITE)
         get_object_or_404(Habit, pk=habit_id, household=h).delete()
@@ -583,7 +612,8 @@ class GuestImportView(APIView):
     """Explicit transfer of guest data: POST {data, mode: "preview"} shows what will be added and
     the conflicts; POST {data, mode: "apply", resolution} writes it in one transaction."""
 
-    throttle_classes = [ImportThrottle]
+    def get_throttles(self):  # type: ignore[no-untyped-def]
+        return [*super().get_throttles(), ImportThrottle()]
 
     def post(self, request: Request, hid: str) -> Response:
         h, _ = household_for(request, hid, WRITE)

@@ -203,6 +203,7 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
       timezone: deviceTimeZone(),
     },
   );
+  const [spiceEdited, setSpiceEdited] = useState(member !== null);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Member>(k: K, v: Member[K]) => setM((x) => ({ ...x, [k]: v }));
   // Checked as the user types, with the same ranges as the server; saving is blocked while any is wrong.
@@ -261,7 +262,18 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
         </Field>
         <div className="row wrap" style={{ alignItems: 'flex-start' }}>
           <Field label="Возраст" error={errors.age ?? undefined}>
-            <NumberInput style={{ width: 110 }} value={m.age ?? null} invalid={!!errors.age} onChange={(v) => set('age', v)} />
+            <NumberInput
+              style={{ width: 110 }}
+              value={m.age ?? null}
+              invalid={!!errors.age}
+              onChange={(v) =>
+                setM((x) => ({
+                  ...x,
+                  age: v,
+                  ...(member === null && !spiceEdited ? { spice_tolerance: v !== null && v < 18 ? 0 : 1 } : {}),
+                }))
+              }
+            />
           </Field>
           <div className="field">
             <span>Пол</span>
@@ -338,7 +350,10 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
           <Segmented
             label="Острота"
             value={String(spiceTolerance(m))}
-            onChange={(v) => set('spice_tolerance', Number(v))}
+            onChange={(v) => {
+              setSpiceEdited(true);
+              set('spice_tolerance', Number(v));
+            }}
             options={[
               { value: '0', label: 'Без остроты' },
               { value: '1', label: 'Немного' },

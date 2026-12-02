@@ -125,27 +125,42 @@ export default function StartPage() {
   const { gateway, household, catalog, refreshHousehold, setCurrentMenuId, reportError, toast } = useApp();
   const navigate = useNavigate();
   // The answers the questionnaire started with: taking it again applies only what was changed.
-  const [initial] = useState<Answers>(() => defaultAnswers(household));
+  const [initial, setInitial] = useState<Answers>(() => defaultAnswers(household));
   // The step lives in the address (#/start?step=3): the browser's Back goes to the previous step.
   const [params, setParams] = useSearchParams();
   // A draft survives a reload in the middle of the questionnaire; a fresh start (no step in the
   // address) ignores it, and it is dropped when the menu is made.
-  const [answers, setAnswers] = useState<Answers>(() => (params.has('step') ? readDraft() : null) ?? initial);
+  const initialDraft = useRef<Answers | null>(params.has('step') ? readDraft() : null);
+  const syncedHousehold = useRef(Boolean(household));
+  const dirty = useRef(false);
+  const [answers, setAnswers] = useState<Answers>(() => initialDraft.current ?? initial);
   const step = Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step') ?? '1') - 1 || 0));
   const prevStep = useRef(step);
   const direction: 'next' | 'back' = step >= prevStep.current ? 'next' : 'back';
   useEffect(() => {
     prevStep.current = step;
   }, [step]);
+  // If household finished loading asynchronously after mount, sync pre-filled defaults once.
+  useEffect(() => {
+    if (!household || syncedHousehold.current) return;
+    syncedHousehold.current = true;
+    const loaded = defaultAnswers(household);
+    setInitial(loaded);
+    if (!initialDraft.current && !dirty.current) setAnswers(loaded);
+  }, [household]);
   // Set after «Изменить» in the summary, so the user can jump straight back to it.
   const [fromSummary, setFromSummary] = useState(false);
   useEffect(() => {
-    writeDraft(answers);
+    if (dirty.current || initialDraft.current) writeDraft(answers);
   }, [answers]);
   const [busy, setBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const existing = household?.members ?? [];
-  const set = <K extends keyof Answers>(key: K, value: Answers[K]) => setAnswers((a) => ({ ...a, [key]: value }));
+  const updateAnswers = (updater: (a: Answers) => Answers) => {
+    dirty.current = true;
+    setAnswers(updater);
+  };
+  const set = <K extends keyof Answers>(key: K, value: Answers[K]) => updateAnswers((a) => ({ ...a, [key]: value }));
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
@@ -160,7 +175,7 @@ export default function StartPage() {
   // when an older profile has it on, so it can still be switched off.
   const foodGroups = QUICK_EXCLUSIONS.filter((q) => !q.allergens || active.has(q.id));
   const cycleTaste = (id: string) =>
-    setAnswers((a) => {
+    updateAnswers((a) => {
       const liked = a.liked_products.includes(id);
       const disliked = a.disliked_products.includes(id);
       if (!liked && !disliked) return { ...a, liked_products: [...a.liked_products, id] };
@@ -607,7 +622,7 @@ export default function StartPage() {
           <CityChooser
             cityId={answers.city?.id ?? null}
             chainId={answers.store_chain_id}
-            onCity={(c) => setAnswers((a) => ({ ...a, city: { id: c.id, name: c.name, region: c.region, timezone: c.timezone }, store_chain_id: a.city?.id === c.id ? a.store_chain_id : null }))}
+            onCity={(c) => updateAnswers((a) => ({ ...a, city: { id: c.id, name: c.name, region: c.region, timezone: c.timezone }, store_chain_id: a.city?.id === c.id ? a.store_chain_id : null }))}
             onChain={(ch) => set('store_chain_id', ch?.id ?? null)}
           />
         )}
