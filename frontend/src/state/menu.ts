@@ -26,14 +26,19 @@ export function useCurrentMenu(explicitId?: string) {
             id = null;
           }
         }
-        if (!rec) {
+        if (!rec && !explicitId) {
           const list = await gateway.listMenus();
           if (list[0]) rec = await gateway.getMenu(list[0].id);
         }
         if (!cancelled) {
-          setRecord(rec);
-          setError(null);
-          if (rec && rec.id !== currentMenuId && !explicitId) setCurrentMenuId(rec.id);
+          if (explicitId && !rec) {
+            setRecord(null);
+            setError('Меню не найдено.');
+          } else {
+            setRecord(rec);
+            setError(null);
+            if (rec && rec.id !== currentMenuId && !explicitId) setCurrentMenuId(rec.id);
+          }
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Не удалось загрузить меню.');

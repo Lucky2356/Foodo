@@ -1,7 +1,8 @@
-import { DEFAULT_SETTINGS } from '../engine';
+import { DEFAULT_SETTINGS, menuViolations, snapshotCatalog } from '../engine';
 import type { Catalog, Member, Menu, Recipe } from '../engine';
 import { backupProblems, matchMembers } from './backupValidation';
 import { ApiError } from './api';
+import { withCustomRecipes } from './catalogSource';
 import { DEFAULT_HOUSEHOLD_SETTINGS } from './guestGateway';
 import { GUEST_FORMAT_VERSION, openGuestDb } from './localDb';
 import type { GuestDb, GuestHousehold, GuestSchema, StoredMenu, StoredWater } from './localDb';
@@ -121,7 +122,27 @@ export async function importGuestData(raw: unknown, mode: 'replace' | 'merge', c
     throw new ApiError('invalid_import', `Файл не восстановлен, данные не изменены. ${problems.slice(0, 3).join('; ')}.${more}`, 400, { problems });
   }
   const d = db ?? (await openGuestDb());
-  const same = mode === 'merge' ? matchMembers(data.members, await d.getAll('members')) : new Map<string, string>();
+  const existingMembers = mode === 'merge' ? await d.getAll('members') : [];
+  const same = mode === 'merge' ? matchMembers(data.members, existingMembers) : new Map<string, string>();
+  if (mode === 'merge') {
+    const existingMenuIds = new Set((await d.getAll('menus')).map((m) => m.id));
+    const existingIds = new Set(existingMembers.map((m) => m.id));
+    const mergedMembers = [...existingMembers, ...data.members.filter((m) => !same.has(m.id) && !existingIds.has(m.id))];
+    const withCustom = withCustomRecipes(catalog, [...(await d.getAll('recipes')), ...data.custom_recipes]);
+    const conflicts: string[] = [];
+    for (const m of data.menus) {
+      if (existingMenuIds.has(m.id)) continue;
+      const remapped = remapMenu(m.menu, same);
+      const menuCat = snapshotCatalog(remapped, withCustom);
+      for (const v of menuViolations(remapped, menuCat, mergedMembers, { allowRemovedMembers: true })) {
+        conflicts.push(`${m.title || m.menu.start_date}: ${v}`);
+      }
+    }
+    if (conflicts.length > 0) {
+      const more = conflicts.length > 3 ? ` И ещё ${conflicts.length - 3}.` : '';
+      throw new ApiError('restriction_violation', `Файл не восстановлен, данные не изменены. ${conflicts.slice(0, 3).join('; ')}.${more}`, 400, { problems: conflicts });
+    }
+  }
   const tx = d.transaction(BACKUP_STORES, 'readwrite');
   try {
     return await writeBackup(tx, data, mode, same);

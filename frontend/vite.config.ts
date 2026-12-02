@@ -111,8 +111,8 @@ export default defineConfig(({ mode }) => {
             },
             {
               urlPattern: ({ url }) => url.pathname.startsWith('/api/catalog/'),
-              handler: 'StaleWhileRevalidate',
-              options: { cacheName: 'foodo-public-catalog', expiration: { maxEntries: 20 } },
+              handler: 'NetworkFirst',
+              options: { cacheName: 'foodo-public-catalog', networkTimeoutSeconds: 4, expiration: { maxEntries: 20 } },
             },
           ],
         },

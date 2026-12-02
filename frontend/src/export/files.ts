@@ -111,7 +111,11 @@ export async function buildPdf(model: ExportModel, fontBase = 'fonts/'): Promise
       r.costRub !== null ? r.costRub.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'нет цены',
     ]),
   });
-  const y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 80;
+  let y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 80;
+  if (y + 52 > doc.internal.pageSize.getHeight() - 30) {
+    doc.addPage();
+    y = 30;
+  }
   doc.setFont('DejaVu', 'normal');
   doc.setFontSize(10);
   doc.text(`Итого (известные цены): ${model.totals.purchaseText} — ${model.totals.complete ? 'все цены известны' : 'итог неполный'}; ${model.totals.budget}.`, 40, y + 20, { maxWidth: 515 });
