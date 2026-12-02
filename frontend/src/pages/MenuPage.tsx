@@ -139,7 +139,7 @@ export default function MenuPage() {
       offered.current.set(ref.item.id, batch && seen.includes(batch.recipe_id) ? [batch.recipe_id] : [...seen, ...(batch ? [batch.recipe_id] : [])]);
       toast(`Заменили на «${name}»`, {
         tone: 'success',
-        undo: undoAction(next, { op: 'replace', item_id: ref.item.id, recipe_id: ref.recipe.id, method_id: ref.methodId }),
+        undo: undoAction(next, { op: 'replace', item_id: ref.item.id, recipe_id: ref.recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId }),
       });
     }
   };
@@ -186,9 +186,13 @@ export default function MenuPage() {
               <button
                 className="btn small"
                 onClick={async () => {
-                  await gateway.updateHousehold({ settings: { ...household.settings, plan: { ...household.settings.plan, repeat: { ...household.settings.plan.repeat, mode: 'allow' } } } });
-                  await app.refreshHousehold();
-                  setNewOpen(true);
+                  try {
+                    await gateway.updateHousehold({ settings: { ...household.settings, plan: { ...household.settings.plan, repeat: { ...household.settings.plan.repeat, mode: 'allow' } } } });
+                    await app.refreshHousehold();
+                    setNewOpen(true);
+                  } catch (e) {
+                    reportError(e);
+                  }
                 }}
               >
                 Разрешить повторы
@@ -782,7 +786,7 @@ function DishSheet({
                 className="card flat row"
                 style={{ textAlign: 'left', cursor: 'pointer', padding: 10 }}
                 disabled={busy || c.recipe_id === recipe?.id}
-                onClick={() => void runOp({ op: 'replace', item_id: ref.item.id, recipe_id: c.recipe_id, method_id: c.method_id }, { message: 'Блюдо заменено', undo: recipe ? { op: 'replace', item_id: ref.item.id, recipe_id: recipe.id, method_id: ref.methodId } : undefined })}
+                onClick={() => void runOp({ op: 'replace', item_id: ref.item.id, recipe_id: c.recipe_id, method_id: c.method_id }, { message: 'Блюдо заменено', undo: recipe ? { op: 'replace', item_id: ref.item.id, recipe_id: recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId } : undefined })}
               >
                 <CandidateName id={c.recipe_id} fallback={cr?.name} />
               </button>
@@ -795,7 +799,7 @@ function DishSheet({
 }
 
 function CandidateName({ id, fallback }: { id: string; fallback?: string }) {
-  const { catalog } = useApp();
+  const { catalog } = useFullCatalog();
   const r = catalog.recipes[id];
   return (
     <>
@@ -816,6 +820,12 @@ function NewMenuSheet({ open, onClose, record, onCreated }: { open: boolean; onC
   const [start, setStart] = useState(today);
   const [days, setDays] = useState(household?.settings.days ?? 7);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setStart(today);
+      setDays(household?.settings.days ?? 7);
+    }
+  }, [open, today, household?.settings.days]);
   const hasPins = record?.menu.meals.some((m) => m.items.some((i) => i.pinned)) ?? false;
   const generate = async () => {
     setBusy(true);
