@@ -3,9 +3,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from rest_framework.test import APIClient
+from rest_framework.request import Request
+from rest_framework.test import APIClient, APIRequestFactory
 
-from catalog.models import Product, Recipe, RecipeMethod
+from catalog.models import Category, Product, Recipe, RecipeMethod
+from catalog.services import bump_catalog_version
 from geo.models import City
 from households.models import Household, Invitation
 from households.views import GuestImportView, MenuListView
@@ -20,8 +22,14 @@ def test_p2_settings_max_total_min_1440_and_throttles(alice: tuple[APIClient, di
     r = client.patch(f"/api/households/{hid}/", {"settings": {"slots": ["lunch"], "days": 7, "plan": {"max_total_min": 720}}}, format="json")
     assert r.status_code == 200
     assert r.json()["settings"]["plan"]["max_total_min"] == 720
-    assert len(MenuListView().get_throttles()) >= 2
-    assert len(GuestImportView().get_throttles()) >= 2
+    factory = APIRequestFactory()
+    menu_post = MenuListView()
+    menu_post.request = Request(factory.post("/"))
+    menu_get = MenuListView()
+    menu_get.request = Request(factory.get("/"))
+    assert len(menu_post.get_throttles()) >= 3
+    assert len(menu_get.get_throttles()) == 2
+    assert len(GuestImportView().get_throttles()) >= 3
 
 
 def test_p2_habit_patch_export_and_invitation_lifecycle(alice: tuple[APIClient, dict[str, Any]], bob: tuple[APIClient, dict[str, Any]]) -> None:
@@ -80,12 +88,28 @@ def test_p2_price_share_throttle_not_spent_when_disabled(alice: tuple[APIClient,
 
 def test_p3_recipe_list_hides_unknown_composition_for_product_exclusions(alice: tuple[APIClient, dict[str, Any]]) -> None:
     ac, _ = alice
-    prod = Product.objects.create(id="mystery_item", name="Секретная смесь", department="Другое", category="sauces", composition_known=False)
+    cat = Category.objects.first()
+    assert cat is not None
+    prod = Product.objects.create(
+        id="mystery_item",
+        name="Секретная смесь",
+        category=cat,
+        department="Другое",
+        state="processed",
+        base_unit="g",
+        edible_fraction=1.0,
+        composition_known=False,
+        source="test",
+    )
     rec = Recipe.objects.create(
         id="mystery_dish", name="Салат с секретом", category="salad", meal_types=["lunch"], servings=1, source="catalog", visibility="public"
     )
-    rec.ingredients.create(product=prod, qty=50, unit="g", order=0)
+    rec.ingredients.create(product=prod, qty=50, unit="g", position=0)
     RecipeMethod.objects.create(recipe=rec, method_id="raw", name="Без варки", active_min=5, total_min=5, steps=["1"])
-    r = ac.get("/api/catalog/recipes/?exclude_products=potato")
+    bump_catalog_version()
+    unfiltered = ac.get("/api/catalog/recipes/?search=секретом")
+    assert unfiltered.status_code == 200
+    assert any(item["id"] == "mystery_dish" for item in unfiltered.json()["results"])
+    r = ac.get("/api/catalog/recipes/?search=секретом&exclude_products=potato")
     assert r.status_code == 200
     assert all(item["id"] != "mystery_dish" for item in r.json()["results"])
