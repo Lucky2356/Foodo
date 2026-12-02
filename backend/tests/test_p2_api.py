@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from rest_framework.test import APIClient
 
 from catalog.models import Product, Recipe, RecipeMethod
@@ -9,6 +10,8 @@ from geo.models import City
 from households.models import Household, Invitation
 from households.views import GuestImportView, MenuListView
 from tests.conftest import TEST_PASSWORD, add_member, household_id
+
+pytestmark = pytest.mark.django_db
 
 
 def test_p2_settings_max_total_min_1440_and_throttles(alice: tuple[APIClient, dict[str, Any]]) -> None:
