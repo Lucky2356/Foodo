@@ -106,7 +106,7 @@ public class FoodoFilesPlugin extends Plugin {
                     JSObject saved = new JSObject();
                     saved.put("saved", true);
                     call.resolve(saved);
-                } catch (IOException | IllegalArgumentException | SecurityException | RuntimeException e) {
+                } catch (IOException | RuntimeException e) {
                     Logger.error(TAG, "Saving failed", e);
                     call.reject("Could not write the file", "WRITE_FAILED");
                 } finally {
