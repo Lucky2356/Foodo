@@ -46,9 +46,8 @@ describe('P2/P3 frontend data & PDF checks', () => {
     const firstBatch = menu.menu.batches[0]!;
     const usedRecipe = catalog.recipes[firstBatch.recipe_id]!;
     const usedProduct = usedRecipe.ingredients[0]!.product;
-    const backup = JSON.parse(JSON.stringify(await exportGuestData()));
+    const backup = JSON.parse(JSON.stringify(await exportGuestData()).replaceAll(oldMember.id, 'other-anya'));
     backup.menus[0].id = 'imported-menu-1';
-    backup.members[0].id = 'other-anya';
 
     // Existing Anna in this browser forbids one of the imported menu's products.
     await resetGuestDbForTests();
@@ -104,9 +103,10 @@ describe('P2/P3 frontend data & PDF checks', () => {
     const itemId = rec.menu.meals[0]!.items[0]!.id;
     const opPromise = g.applyOp(rec.id, { op: 'pin', item_id: itemId, pinned: true }, rec.revision);
     await new Promise((r) => setTimeout(r, 20));
-    await g.patchShopping(rec.id, { marks: { [lineId]: { purchased: true } } }, shop.shopping_revision);
+    const patchPromise = g.patchShopping(rec.id, { marks: { [lineId]: { purchased: true } } }, shop.shopping_revision);
+    await new Promise((r) => setTimeout(r, 20));
     releasePrices();
-    await opPromise;
+    await Promise.all([opPromise, patchPromise]);
 
     const afterShop = await g.getShopping(rec.id);
     expect(afterShop.lines.find((l) => l.id === lineId)?.purchased).toBe(true);
