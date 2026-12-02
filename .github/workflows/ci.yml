@@ -79,7 +79,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: backend/requirements*.txt
-      - run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt -r ../scripts/prices/requirements.txt -r ../scripts/photos/requirements.txt
       - name: Known vulnerabilities in pinned dependencies
         run: |
           pip-audit -r requirements.txt --require-hashes --disable-pip
