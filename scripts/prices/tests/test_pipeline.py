@@ -354,7 +354,9 @@ def test_metro_collect_counts_products_per_city(monkeypatch) -> None:
         def text(self, url: str) -> str:
             if "sitemap" in url:
                 return "<loc>https://online.metro-cc.ru/products/kartofel-1kg</loc><loc>https://online.metro-cc.ru/products/moloko-1l</loc>"
-            sid = next((c.value for c in self.cookies if c.name == "metroStoreId"), "10")
+            sid = next(
+                (c.value for c in self.cookies if c.name == "metroStoreId"), "10"
+            )
             body = pages_by_store[sid]["kartofel" if "kartofel" in url else "moloko"]
             return (
                 "<script>window.__NUXT__=(function(){return {tradecenter:{list:["
