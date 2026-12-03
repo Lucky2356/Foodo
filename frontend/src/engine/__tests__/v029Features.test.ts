@@ -87,13 +87,14 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
     const base = catalog();
     const vitCForm = base.reference.nutrients.find((n) => n.id === 'vit_c')!.form;
     const vitEForm = base.reference.nutrients.find((n) => n.id === 'vit_e')!.form;
+    // Both recipes cover adult MR defaults (C ~100 mg, E ~15 mg), so only manual overrides break the tie cleanly above jitter.
     const pC = product({
       id: 'p_vit_c',
-      nutrients: { kcal: 180, protein: 9, fat: 4, carbs: 27, fiber: 2, vit_a: 0, vit_c: 100, vit_d: 0, vit_e: 0, vit_b6: 0, vit_b12: 0, folate: 0 },
+      nutrients: { kcal: 180, protein: 9, fat: 4, carbs: 27, fiber: 2, vit_a: 0, vit_c: 100, vit_d: 0, vit_e: 5, vit_b6: 0, vit_b12: 0, folate: 0 },
     });
     const pE = product({
       id: 'p_vit_e',
-      nutrients: { kcal: 180, protein: 9, fat: 4, carbs: 27, fiber: 2, vit_a: 0, vit_c: 0, vit_d: 0, vit_e: 20, vit_b6: 0, vit_b12: 0, folate: 0 },
+      nutrients: { kcal: 180, protein: 9, fat: 4, carbs: 27, fiber: 2, vit_a: 0, vit_c: 35, vit_d: 0, vit_e: 20, vit_b6: 0, vit_b12: 0, folate: 0 },
     });
     const cat = miniCatalog(
       [
