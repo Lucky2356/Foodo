@@ -104,14 +104,14 @@ describe('price CSV/JSON import and v0.2.9 guest validation', () => {
 
   it('stores imported prices atomically and validates macro and manual vitamin targets', async () => {
     const g = new GuestGateway(() => catalog, false);
-    const vitCForm = catalog.reference.nutrients.vit_c!.form;
+    const vitCForm = catalog.reference.nutrients.find((n) => n.id === 'vit_c')!.form;
     const m = await g.addMember({
       name: 'Аня',
       portion_mode: 'target',
       portion_factor: 1,
       kcal_target: 1900,
       macro_targets: { protein: 120, fat: 65, carbs: 200 },
-      vitamin_targets_manual: [{ nutrient: 'vit_c', value: 110, unit: 'mg', form: vitCForm }],
+      vitamin_targets_manual: [{ nutrient: 'vit_c', value: 110, form: vitCForm }],
     });
     expect(m.macro_targets).toEqual({ protein: 120, fat: 65, carbs: 200 });
     expect(m.vitamin_targets_manual).toHaveLength(1);
@@ -129,7 +129,7 @@ describe('price CSV/JSON import and v0.2.9 guest validation', () => {
       { product_id: 'potato', price_kop: 5500, package_size: 1, package_unit: 'kg', date: '2026-12-02', source: 'CSV', available: false },
       { product_id: 'carrot', price_kop: 4300, package_size: 1, package_unit: 'kg', date: '2026-12-02', source: 'CSV', available: true },
     ]);
-    const prices = await g.getPrices();
+    const prices = (await g.listPrices()).own;
     expect(prices).toHaveLength(2);
     expect(prices.find((p) => p.product_id === 'potato')?.available).toBe(false);
 
