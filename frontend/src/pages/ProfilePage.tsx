@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { estimateEnergy, spiceTolerance } from '../engine';
-import type { Member } from '../engine';
+import type { Member, NutrientTarget } from '../engine';
 import { useApp, useLoad } from '../state/app';
 import { loadChains } from '../data/geo';
 import { foodSummary, kitchenSummary, menuSummary, shoppingSummary } from '../lib/settingsSummary';
 import { NATIVE_BUILD } from '../lib/config';
 import { Icon } from '../ui/icons';
-import { Chip, Field, Loading, NumberInput, PageHead, Segmented, Sheet, Stepper } from '../ui/kit';
-import { rangeError } from '../lib/numbers';
+import { Banner, Chip, Field, Loading, NumberInput, PageHead, Segmented, Sheet, Stepper } from '../ui/kit';
+import { macroError, rangeError, vitaminTargetError } from '../lib/numbers';
 import { ProductPicker } from '../ui/ProductPicker';
 import { storedTheme } from '../lib/theme';
 import type { ThemeChoice } from '../lib/theme';
@@ -25,7 +25,6 @@ const MORE_LINKS: { to: string; label: string; icon: IconName }[] = [
   { to: '/articles', label: 'Статьи о питании', icon: 'leaf' },
   { to: '/about', label: 'О сервисе', icon: 'info' },
 ];
-
 
 const THEME_NAMES: Record<ThemeChoice, string> = { system: 'Как в системе', light: 'Светлая тема', dark: 'Тёмная тема' };
 
@@ -45,7 +44,7 @@ function SettingsRow({ to, icon, title, value }: { to: string; icon: IconName; t
 }
 
 export default function ProfilePage() {
-  const { household, gateway, user, reportError, toast, refreshHousehold } = useApp();
+  const { household, canWrite, gateway, user, reportError, toast, refreshHousehold } = useApp();
   const [editing, setEditing] = useState<Member | 'new' | null>(null);
   // Removal is confirmed first: undoing it would give the person a new id and detach them from the menu.
   const [removing, setRemoving] = useState<Member | null>(null);
@@ -70,14 +69,21 @@ export default function ProfilePage() {
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '18px' }}>
       <PageHead eyebrow={user ? user.email : 'Гостевой режим'} title={household.name} subtitle="Кто ест, настройки и ваши данные" />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: изменять участников и настройки могут редактор и владелец семьи.
+        </Banner>
+      )}
       <section className="stack">
         <div className="section-title">
           <h2 id="members-title" tabIndex={-1}>
             Кто ест
           </h2>
-          <button className="btn small primary" onClick={() => setEditing('new')}>
-            <Icon name="plus" size={16} /> Добавить
-          </button>
+          {canWrite && (
+            <button className="btn small primary" onClick={() => setEditing('new')}>
+              <Icon name="plus" size={16} /> Добавить
+            </button>
+          )}
         </div>
         <div className="grid member-grid">
           {household.members.map((m) => {
@@ -95,13 +101,17 @@ export default function ProfilePage() {
                     {bans > 0 ? ` · запретов: ${bans}` : ''}
                   </p>
                 </div>
-                <button className="icon-btn small" onClick={() => setEditing(m)} aria-label={`Изменить: ${m.name}`}>
-                  <Icon name="edit" size={18} />
-                </button>
-                {household.members.length > 1 && (
-                  <button className="icon-btn small" onClick={() => setRemoving(m)} aria-label={`Удалить: ${m.name}`}>
-                    <Icon name="trash" size={18} />
-                  </button>
+                {canWrite && (
+                  <>
+                    <button className="icon-btn small" onClick={() => setEditing(m)} aria-label={`Изменить: ${m.name}`}>
+                      <Icon name="edit" size={18} />
+                    </button>
+                    {household.members.length > 1 && (
+                      <button className="icon-btn small" onClick={() => setRemoving(m)} aria-label={`Удалить: ${m.name}`}>
+                        <Icon name="trash" size={18} />
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             );
@@ -120,18 +130,20 @@ export default function ProfilePage() {
           <SettingsRow to="/settings/look" icon={theme === 'dark' ? 'moon' : 'sun'} title="Оформление" value={THEME_NAMES[theme]} />
           {NATIVE_BUILD && <SettingsRow to="/settings/app" icon="download" title="Обновления приложения" value="Проверка и установка новых версий" />}
         </nav>
-        <Link to="/start" className="card card-link row retake">
-          <span className="settings-icon" aria-hidden="true">
-            <Icon name="list" size={20} />
-          </span>
-          <span className="grow">
-            <strong>Пройти анкету заново</strong>
-            <span className="muted small" style={{ display: 'block' }}>
-              Ответьте на вопросы ещё раз — настройки и семья обновятся, и составится новое меню
+        {canWrite && (
+          <Link to="/start" className="card card-link row retake">
+            <span className="settings-icon" aria-hidden="true">
+              <Icon name="list" size={20} />
             </span>
-          </span>
-          <Icon name="chevron" size={18} />
-        </Link>
+            <span className="grow">
+              <strong>Пройти анкету заново</strong>
+              <span className="muted small" style={{ display: 'block' }}>
+                Ответьте на вопросы ещё раз — настройки и семья обновятся, и составится новое меню
+              </span>
+            </span>
+            <Icon name="chevron" size={18} />
+          </Link>
+        )}
       </section>
       {/* On a phone the tab bar has five places; the rest of the app is reachable from here. */}
       <section className="stack" style={{ ['--gap' as string]: '10px' }} aria-labelledby="more-title">
@@ -194,6 +206,7 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
       portion_mode: 'simple',
       portion_factor: 1,
       kcal_target: null,
+      macro_targets: null,
       restrictions: { products: [], categories: [], allergens: [] },
       preferences: { liked_recipes: [], disliked_products: [], liked_products: [] },
       diet_types: [],
@@ -206,16 +219,35 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
   const [spiceEdited, setSpiceEdited] = useState(member !== null);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Member>(k: K, v: Member[K]) => setM((x) => ({ ...x, [k]: v }));
-  // Checked as the user types, with the same ranges as the server; saving is blocked while any is wrong.
-  // Fields of the calorie-target mode are hidden in simple mode: they neither block saving there nor
-  // reach the server (stale values are cleared on save).
   const targetMode = m.portion_mode === 'target';
   const minor = m.age !== null && m.age !== undefined && m.age < 18;
+  const vitamins = catalog.reference.nutrients.filter((n) => n.kind === 'vitamin');
+  const manualVitamins = m.vitamin_targets_manual ?? [];
+  const manualVitError = manualVitamins.map((t) => vitaminTargetError(t.value)).find(Boolean) ?? null;
+
+  const macro = m.macro_targets ?? {};
+  const setMacro = (field: 'protein' | 'fat' | 'carbs', v: number | null) => {
+    const next = { protein: macro.protein ?? null, fat: macro.fat ?? null, carbs: macro.carbs ?? null, [field]: v };
+    const hasAny = next.protein !== null || next.fat !== null || next.carbs !== null;
+    set('macro_targets', hasAny ? next : null);
+  };
+
+  const getManualVit = (id: NutrientTarget['nutrient']) => manualVitamins.find((t) => t.nutrient === id)?.value ?? null;
+  const setManualVit = (id: NutrientTarget['nutrient'], form: string, v: number | null) => {
+    const rest = manualVitamins.filter((t) => t.nutrient !== id);
+    const next = v === null ? rest : [...rest, { nutrient: id, value: v, form }];
+    set('vitamin_targets_manual', next.length > 0 ? next : null);
+  };
+
   const errors = {
     age: rangeError('age', m.age),
     height_cm: targetMode ? rangeError('height_cm', m.height_cm) : null,
     weight_kg: targetMode ? rangeError('weight_kg', m.weight_kg) : null,
     kcal_target: targetMode ? rangeError('kcal_target', m.kcal_target) : null,
+    protein: targetMode ? macroError('Белки', macro.protein) : null,
+    fat: targetMode ? macroError('Жиры', macro.fat) : null,
+    carbs: targetMode ? macroError('Углеводы', macro.carbs) : null,
+    vitamins: manualVitError,
     goal: targetMode && minor && m.goal === 'lose' ? 'Снижение веса не рассчитывается для детей и подростков.' : null,
     water_goal_ml: rangeError('water_goal_ml', m.water_goal_ml),
   };
@@ -226,13 +258,24 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
     setBusy(true);
     try {
       const { id, ...all } = m;
+      const cleanMacro =
+        targetMode && all.macro_targets && (all.macro_targets.protein != null || all.macro_targets.fat != null || all.macro_targets.carbs != null)
+          ? {
+              protein: all.macro_targets.protein ?? null,
+              fat: all.macro_targets.fat ?? null,
+              carbs: all.macro_targets.carbs ?? null,
+            }
+          : null;
+      const cleanVits = all.vitamin_targets_manual && all.vitamin_targets_manual.length > 0 ? all.vitamin_targets_manual : null;
       const rest = targetMode
-        ? all
+        ? { ...all, macro_targets: cleanMacro, vitamin_targets_manual: cleanVits }
         : {
             ...all,
             height_cm: rangeError('height_cm', all.height_cm) ? null : all.height_cm,
             weight_kg: rangeError('weight_kg', all.weight_kg) ? null : all.weight_kg,
             kcal_target: rangeError('kcal_target', all.kcal_target) ? null : all.kcal_target,
+            macro_targets: null,
+            vitamin_targets_manual: cleanVits,
             goal: minor && all.goal === 'lose' ? null : all.goal,
           };
       if (member) await gateway.updateMember(id, rest);
@@ -329,9 +372,52 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
               </div>
               <p className="muted tiny">Можно задать вручную. Расчёт — ориентир, а не медицинская рекомендация.</p>
               <p className="muted tiny">{estimate.available ? `Метод: ${estimate.method}. Ориентир: ${num(estimate.kcal ?? 0)} ккал.` : estimate.reason}</p>
+              <div className="stack" style={{ ['--gap' as string]: '6px' }}>
+                <span className="label">Цели по БЖУ в день, г (необязательно)</span>
+                <div className="row wrap" style={{ alignItems: 'flex-start' }}>
+                  <Field label="Белки, г" error={errors.protein ?? undefined}>
+                    <NumberInput decimal placeholder="—" style={{ width: 96 }} value={macro.protein ?? null} invalid={!!errors.protein} onChange={(v) => setMacro('protein', v)} />
+                  </Field>
+                  <Field label="Жиры, г" error={errors.fat ?? undefined}>
+                    <NumberInput decimal placeholder="—" style={{ width: 96 }} value={macro.fat ?? null} invalid={!!errors.fat} onChange={(v) => setMacro('fat', v)} />
+                  </Field>
+                  <Field label="Углеводы, г" error={errors.carbs ?? undefined}>
+                    <NumberInput decimal placeholder="—" style={{ width: 96 }} value={macro.carbs ?? null} invalid={!!errors.carbs} onChange={(v) => setMacro('carbs', v)} />
+                  </Field>
+                </div>
+                <p className="muted tiny">При заполнении генератор подбирает блюда ближе к заданным граммам с учётом допуска БЖУ из настроек питания.</p>
+              </div>
             </div>
           )}
         </div>
+        <details className="disclosure" open={manualVitamins.length > 0}>
+          <summary>Свои цели по витаминам в день{manualVitamins.length > 0 ? `: ${manualVitamins.length}` : ''}</summary>
+          <div className="stack" style={{ marginTop: 10, ['--gap' as string]: '10px' }}>
+            <p className="muted tiny">Оставьте поле пустым, чтобы брать значение из выбранного набора норм семьи. Форма совпадает с базой продуктов.</p>
+            <div className="form-grid">
+              {vitamins.map((n) => {
+                const v = getManualVit(n.id as NutrientTarget['nutrient']);
+                const err = vitaminTargetError(v);
+                return (
+                  <Field key={n.id} label={`${n.name}, ${n.form_name ?? n.unit}`} error={err ?? undefined}>
+                    <NumberInput
+                      decimal
+                      placeholder="Из набора"
+                      value={v}
+                      invalid={!!err}
+                      onChange={(val) => setManualVit(n.id as NutrientTarget['nutrient'], n.form, val)}
+                    />
+                  </Field>
+                );
+              })}
+            </div>
+            {manualVitamins.length > 0 && (
+              <button type="button" className="btn small ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set('vitamin_targets_manual', null)}>
+                Сбросить свои цели по витаминам
+              </button>
+            )}
+          </div>
+        </details>
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
           <span className="label">Тип питания (строгое правило)</span>
           <div className="chips">

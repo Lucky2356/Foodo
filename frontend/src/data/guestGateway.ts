@@ -35,7 +35,7 @@ import type {
   ShoppingView,
   WaterView,
 } from './types';
-import { MEMBER_LIMITS, rangeError } from '../lib/numbers';
+import { MEMBER_LIMITS, macroError, rangeError, vitaminTargetError } from '../lib/numbers';
 import { customRecipeErrors } from '../lib/recipeValidation';
 import type { MemberLimitKey } from '../lib/numbers';
 
@@ -539,8 +539,9 @@ export class GuestGateway implements Gateway {
         throw new ApiError('incompatible_unit', `Для «${product.name}» нельзя указать цену в этой единице: нет пересчёта.`, 400);
       }
     }
+    const tx = db.transaction('prices', 'readwrite');
     for (const e of entries) {
-      await db.put('prices', {
+      await tx.store.put({
         id: newId('price'),
         product_id: e.product_id,
         price_kop: e.price_kop,
@@ -553,8 +554,10 @@ export class GuestGateway implements Gateway {
         kind: e.kind ?? 'manual',
         // An explicit null is «any shop»; only a price without the field follows the chosen chain.
         chain_id: e.chain_id !== undefined ? e.chain_id : h.store_chain_id,
+        ...(e.available !== undefined && e.available !== null ? { available: e.available } : {}),
       });
     }
+    await tx.done;
     return { shared: 0 };
   }
 
@@ -662,6 +665,16 @@ function validateMember(m: Member): void {
   for (const key of Object.keys(MEMBER_LIMITS) as MemberLimitKey[]) {
     const error = rangeError(key, m[key]);
     if (error) throw new ApiError('validation_error', error, 400);
+  }
+  if (m.macro_targets) {
+    for (const [k, label] of [['protein', 'Белки'], ['fat', 'Жиры'], ['carbs', 'Углеводы']] as const) {
+      const err = macroError(label, m.macro_targets[k]);
+      if (err) throw new ApiError('validation_error', err, 400);
+    }
+  }
+  for (const t of m.vitamin_targets_manual ?? []) {
+    const err = vitaminTargetError(t.value);
+    if (err) throw new ApiError('validation_error', err, 400);
   }
   if (m.portion_mode === 'target' && m.age !== null && m.age < 18 && m.goal === 'lose') {
     throw new ApiError('validation_error', 'Для несовершеннолетних цель «снижение веса» не рассчитывается автоматически. Используйте простые порции.', 400);

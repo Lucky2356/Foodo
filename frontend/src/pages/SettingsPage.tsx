@@ -1,17 +1,18 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { toBase } from '../engine';
 import type { PlanSettings, Product } from '../engine';
-import type { HouseholdSettings, NewPrice } from '../data/types';
+import type { HouseholdSettings, NewPrice, OwnPrice } from '../data/types';
 import { loadChains } from '../data/geo';
+import { parsePriceImport } from '../data/priceImport';
 import { CityChooser } from '../ui/CityChooser';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
 import { Banner, Chip, Field, Loading, NumberInput, PageHead, Segmented, Sheet, Switch } from '../ui/kit';
 import { ProductPicker } from '../ui/ProductPicker';
-import { dayMonth } from '../lib/dates';
+import { dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { num, plural, rub } from '../lib/format';
-import { budgetError } from '../lib/numbers';
+import { budgetError, macroToleranceError } from '../lib/numbers';
 
 const PRICE_UNITS: Record<string, string> = { g: 'г', kg: 'кг', ml: 'мл', l: 'л', pcs: 'шт.' };
 /** «за 900 г», «за 1 кг» */
@@ -66,9 +67,10 @@ export default function SettingsPage() {
 }
 
 function SettingsScreen({ section }: { section: SettingsSection }) {
-  const { household, gateway, catalog, refreshHousehold, reportError, toast } = useApp();
+  const { household, canWrite, gateway, catalog, refreshHousehold, reportError, toast } = useApp();
   const location = useLocation();
   const [settings, setSettings] = useState<HouseholdSettings | null>(household?.settings ?? null);
+  const [macroTol, setMacroTol] = useState<number | null>(household?.settings?.plan?.tolerances?.macro_pct ?? 20);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -79,13 +81,18 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   settingsRef.current = settings;
   const gatewayRef = useRef(gateway);
   gatewayRef.current = gateway;
+  const canWriteRef = useRef(canWrite);
+  canWriteRef.current = canWrite;
   const refreshRef = useRef(refreshHousehold);
   refreshRef.current = refreshHousehold;
   const reportRef = useRef(reportError);
   reportRef.current = reportError;
 
   useEffect(() => {
-    if (household && !settings) setSettings(household.settings);
+    if (household && !settings) {
+      setSettings(household.settings);
+      setMacroTol(household.settings.plan.tolerances?.macro_pct ?? 20);
+    }
   }, [household, settings]);
 
   useEffect(() => {
@@ -95,6 +102,11 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
       if (timer.current) {
         clearTimeout(timer.current);
         timer.current = null;
+      }
+      if (!canWriteRef.current) {
+        pendingRef.current = null;
+        pendingBudgetRef.current = null;
+        return;
       }
       let payload = pendingRef.current;
       const draftLimit = pendingBudgetRef.current?.();
@@ -122,6 +134,7 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
 
   // Autosave: changes are sent shortly after the last edit; «Сохранено» appears only after success.
   const update = (next: HouseholdSettings) => {
+    if (!canWrite) return;
     setSettings(next);
     pendingRef.current = next;
     setStatus('saving');
@@ -148,6 +161,21 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   const sortSlots = (list: string[]) => [...list].sort((a, b) => SLOT_ORDER.indexOf(a) - SLOT_ORDER.indexOf(b));
   const head = SECTION_TITLES[section];
   const autosaves = section === 'menu' || section === 'kitchen' || section === 'food' || section === 'shopping';
+  const macroTolErr = macroToleranceError(macroTol);
+
+  const toggleSlotMember = (slot: string, memberId: string) => {
+    const allIds = household.members.map((m) => m.id);
+    const current = settings.slot_members?.[slot] ?? allIds;
+    const nextList = current.includes(memberId) ? current.filter((x) => x !== memberId) : allIds.filter((id) => current.includes(id) || id === memberId);
+    if (nextList.length === 0) {
+      toast('В приёме пищи должен остаться хотя бы один участник');
+      return;
+    }
+    const nextMap: Record<string, string[]> = { ...(settings.slot_members ?? {}) };
+    if (nextList.length === allIds.length) delete nextMap[slot];
+    else nextMap[slot] = nextList;
+    update({ ...settings, slot_members: Object.keys(nextMap).length > 0 ? nextMap : null });
+  };
 
   return (
     <div className="stack narrow" style={{ ['--gap' as string]: '16px' }}>
@@ -160,15 +188,28 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
         subtitle={head.subtitle}
         actions={
           autosaves ? (
-            <span className={`badge ${status === 'saved' ? 'green' : status === 'error' ? 'orange' : ''}`} role="status">
-              {status === 'saving' ? 'Сохраняем…' : status === 'saved' ? 'Сохранено' : status === 'error' ? 'Не сохранено' : 'Сохраняется само'}
-            </span>
+            !canWrite ? (
+              <span className="badge" role="status">
+                Только просмотр
+              </span>
+            ) : (
+              <span className={`badge ${status === 'saved' ? 'green' : status === 'error' ? 'orange' : ''}`} role="status">
+                {status === 'saving' ? 'Сохраняем…' : status === 'saved' ? 'Сохранено' : status === 'error' ? 'Не сохранено' : 'Сохраняется само'}
+              </span>
+            )
           ) : undefined
         }
       />
+      {!canWrite && autosaves && (
+        <Banner icon="info">
+          Доступ «только просмотр»: менять настройки семьи могут редактор и владелец.
+        </Banner>
+      )}
 
       {section === 'menu' && (
-        <>
+        <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <legend className="visually-hidden">{head.title}</legend>
+          <div className="stack" style={{ ['--gap' as string]: '16px' }}>
           <section className="card stack">
             <h2 className="h3">Когда вы едите</h2>
             <div className="chips">
@@ -183,6 +224,29 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
               ))}
             </div>
           </section>
+          {household.members.length > 1 && (
+            <section className="card stack">
+              <h2 className="h3">Кто какие приёмы пищи ест</h2>
+              <p className="muted small">По умолчанию в каждом приёме участвуют все. Снимите отметку, если кто-то не завтракает или не обедает дома.</p>
+              <div className="stack" style={{ ['--gap' as string]: '12px' }}>
+                {settings.slots.map((slot) => {
+                  const activeIds = settings.slot_members?.[slot] ?? household.members.map((m) => m.id);
+                  return (
+                    <div key={slot} className="stack" style={{ ['--gap' as string]: '6px' }}>
+                      <span className="label">{SLOT_NAMES[slot]}</span>
+                      <div className="chips">
+                        {household.members.map((m) => (
+                          <Chip key={m.id} on={activeIds.includes(m.id)} onClick={() => toggleSlotMember(slot, m.id)}>
+                            {m.name}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           <section className="card stack">
             <h2 className="h3">На сколько дней составлять меню</h2>
             <div className="chips">
@@ -271,11 +335,14 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
               </div>
             </section>
           )}
-        </>
+          </div>
+        </fieldset>
       )}
 
       {section === 'kitchen' && (
-        <>
+        <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <legend className="visually-hidden">{head.title}</legend>
+          <div className="stack" style={{ ['--gap' as string]: '16px' }}>
           <section className="card stack">
             <h2 className="h3">Как хорошо вы готовите</h2>
             <Segmented label="Уровень готовки" value={plan.skill} onChange={(v) => setPlan({ skill: v })} options={[{ value: 'beginner', label: 'Начинаю' }, { value: 'confident', label: 'Уверенно' }, { value: 'any', label: 'Умею всё' }]} />
@@ -324,11 +391,14 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
             </div>
             <p className="muted small">Считается всё время блюда, вместе с тушением и запеканием.</p>
           </section>
-        </>
+          </div>
+        </fieldset>
       )}
 
       {section === 'food' && (
-        <>
+        <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <legend className="visually-hidden">{head.title}</legend>
+          <div className="stack" style={{ ['--gap' as string]: '16px' }}>
           <section className="card stack">
             <h2 className="h3">Как вы питаетесь</h2>
             <Segmented
@@ -384,21 +454,47 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
               <p className="muted small">Свои цели можно задать каждому человеку в семье. Если форма витамина в норме и в данных о продукте разная, мы не пересчитываем её и показываем это в отчёте.</p>
             )}
           </section>
-        </>
+          <section className="card stack">
+            <h2 className="h3">Точность подбора по БЖУ</h2>
+            <Field
+              label="Допуск отклонения от целей по БЖУ, %"
+              hint="От 1 до 80%, по умолчанию 20%. Работает для участников, у которых в профиле включён режим «По цели калорий» и заданы цели по белкам, жирам или углеводам."
+              error={macroTolErr}
+            >
+              <NumberInput
+                style={{ width: 120 }}
+                value={macroTol}
+                invalid={Boolean(macroTolErr)}
+                onChange={(v) => {
+                  setMacroTol(v);
+                  if (v !== null && !macroToleranceError(v)) {
+                    setPlan({ tolerances: { ...plan.tolerances, macro_pct: Math.round(v) } });
+                  }
+                }}
+              />
+            </Field>
+          </section>
+          </div>
+        </fieldset>
       )}
 
       {section === 'shopping' && (
         <>
-          <StoreSection />
-          <BudgetSection
-            plan={plan}
-            setPlan={setPlan}
-            registerDraftBudget={(fn) => {
-              pendingBudgetRef.current = fn;
-            }}
-            isParentUnmounted={() => unmountedRef.current}
-          />
-          <PricesSection />
+          <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <legend className="visually-hidden">{head.title}</legend>
+            <div className="stack" style={{ ['--gap' as string]: '16px' }}>
+              <StoreSection />
+              <BudgetSection
+                plan={plan}
+                setPlan={setPlan}
+                registerDraftBudget={(fn) => {
+                  pendingBudgetRef.current = fn;
+                }}
+                isParentUnmounted={() => unmountedRef.current}
+              />
+            </div>
+          </fieldset>
+          <PricesSection canWrite={canWrite} />
         </>
       )}
 
@@ -583,26 +679,34 @@ function BudgetSection({
   );
 }
 
-function PricesSection() {
+function PricesSection({ canWrite }: { canWrite: boolean }) {
   const { gateway, catalog, reportError, toast, household } = useApp();
   const location = useLocation();
   const prefill = new URLSearchParams(location.search).get('price');
   const { data, reload } = useLoad(() => gateway.listPrices(), [gateway, household?.store_chain_id, household?.city?.id]);
-  const [open, setOpen] = useState(Boolean(prefill));
+  const [open, setOpen] = useState(Boolean(prefill) && canWrite);
+  const [importOpen, setImportOpen] = useState(false);
   const chainsLoad = useLoad(() => loadChains(), []);
   const chainNames = useMemo(() => new Map((chainsLoad.data ?? []).map((c) => [c.id, c.name])), [chainsLoad.data]);
   const own = data?.own ?? [];
   const publicEntries = (data?.profile.entries ?? []).filter((e) => e.kind && !['manual', 'receipt'].includes(e.kind));
   return (
     <section className="card stack" id="prices">
-      <div className="row between">
+      <div className="row between wrap">
         <h2 className="h3">Свои цены</h2>
-        <button className="btn small primary" onClick={() => setOpen(true)}>
-          <Icon name="plus" size={16} /> Цена
-        </button>
+        {canWrite && (
+          <div className="row wrap">
+            <button className="btn small ghost" onClick={() => setImportOpen(true)}>
+              <Icon name="upload" size={16} /> Импорт CSV/JSON
+            </button>
+            <button className="btn small primary" onClick={() => setOpen(true)}>
+              <Icon name="plus" size={16} /> Цена
+            </button>
+          </div>
+        )}
       </div>
       <p className="muted small">
-        Если знаете цену — введите её, она всегда важнее. Без своей цены берём цену выбранного магазина в вашем городе, а если её нет — среднюю цену Росстата (она помечается как оценка).
+        Если знаете цену — введите её или загрузите из CSV/JSON, она всегда важнее. Без своей цены берём цену выбранного магазина в вашем городе, а если её нет — среднюю цену Росстата (она помечается как оценка).
       </p>
       {own.length === 0 && publicEntries.length === 0 && <Banner icon="info">Пока цен нет — итог покупок будет неполным. Добавьте цены самых частых продуктов.</Banner>}
       {own.length > 0 && (
@@ -613,13 +717,16 @@ function PricesSection() {
                 <th>Продукт</th>
                 <th>Цена</th>
                 <th>Дата</th>
-                <th />
+                {canWrite && <th />}
               </tr>
             </thead>
             <tbody>
               {own.map((p) => (
                 <tr key={p.id}>
-                  <td>{catalog.products[p.product_id]?.name ?? p.product_id}</td>
+                  <td>
+                    {catalog.products[p.product_id]?.name ?? p.product_id}
+                    {p.available === false && <span className="muted tiny" style={{ display: 'block' }}>нет в наличии</span>}
+                  </td>
                   <td className="num">
                     {rub(p.price_kop)} {pricePer(p.package_size, p.package_unit)}
                   </td>
@@ -627,24 +734,27 @@ function PricesSection() {
                     {dayMonth(p.date)}
                     <span className="muted" style={{ display: 'block' }}>
                       {p.chain_id ? (chainNames.get(p.chain_id) ?? p.chain_id) : 'любой магазин'}
+                      {p.source && p.source !== 'вручную' ? ` · ${p.source}` : ''}
                     </span>
                   </td>
-                  <td>
-                    <button
-                      className="icon-btn small"
-                      aria-label={`Удалить цену: ${catalog.products[p.product_id]?.name ?? p.product_id}`}
-                      onClick={async () => {
-                        try {
-                          await gateway.deletePrice(p.id);
-                          reload();
-                        } catch (e) {
-                          reportError(e);
-                        }
-                      }}
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
-                  </td>
+                  {canWrite && (
+                    <td>
+                      <button
+                        className="icon-btn small"
+                        aria-label={`Удалить цену: ${catalog.products[p.product_id]?.name ?? p.product_id}`}
+                        onClick={async () => {
+                          try {
+                            await gateway.deletePrice(p.id);
+                            reload();
+                          } catch (e) {
+                            reportError(e);
+                          }
+                        }}
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -673,7 +783,7 @@ function PricesSection() {
           </div>
         </details>
       )}
-      {open && (
+      {open && canWrite && (
         <PriceSheet
           productId={prefill}
           chainName={household?.store_chain_id ? (chainNames.get(household.store_chain_id) ?? null) : null}
@@ -685,7 +795,171 @@ function PricesSection() {
           }}
         />
       )}
+      {importOpen && canWrite && (
+        <PriceImportSheet
+          own={own}
+          chainName={household?.store_chain_id ? (chainNames.get(household.store_chain_id) ?? null) : null}
+          onClose={() => setImportOpen(false)}
+          onImported={(count, shared) => {
+            setImportOpen(false);
+            reload();
+            toast(
+              shared > 0
+                ? `Импортировано цен: ${count} (в общую статистику передано: ${shared})`
+                : `Импортировано цен: ${count}`,
+              { tone: 'success' },
+            );
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function PriceImportSheet({
+  own,
+  chainName,
+  onClose,
+  onImported,
+}: {
+  own: OwnPrice[];
+  chainName: string | null;
+  onClose: () => void;
+  onImported: (count: number, shared: number) => void;
+}) {
+  const { gateway, catalog, reportError, household } = useApp();
+  const fileId = useId();
+  const formId = useId();
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
+  const [rawText, setRawText] = useState('');
+  const [source, setSource] = useState('импорт');
+  const [date, setDate] = useState(today);
+  const [scope, setScope] = useState<'chain' | 'any'>(household?.store_chain_id ? 'chain' : 'any');
+  const [busy, setBusy] = useState(false);
+
+  const parsed = useMemo(
+    () =>
+      rawText.trim()
+        ? parsePriceImport(rawText, catalog, {
+            today,
+            defaultSource: source,
+            defaultDate: date,
+            defaultChainId: scope === 'chain' ? (household?.store_chain_id ?? null) : null,
+            existing: own,
+          })
+        : null,
+    [rawText, catalog, today, source, date, scope, household?.store_chain_id, own],
+  );
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      reportError(new Error('Файл слишком большой (максимум 2 МБ).'));
+      return;
+    }
+    setRawText(await file.text());
+  };
+
+  const submit = async () => {
+    if (!parsed || parsed.entries.length === 0 || busy) return;
+    setBusy(true);
+    try {
+      const r = await gateway.addPrices(parsed.entries);
+      onImported(parsed.entries.length, r.shared);
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Импорт цен (CSV / JSON)"
+      footer={
+        <button className="btn primary" type="submit" form={formId} disabled={busy || !parsed || parsed.entries.length === 0}>
+          {busy && <span className="spinner" />}
+          Импортировать{parsed && parsed.entries.length > 0 ? ` (${parsed.entries.length})` : ''}
+        </button>
+      }
+    >
+      <form
+        id={formId}
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="field">
+          <label htmlFor={fileId}>Файл CSV или JSON</label>
+          <input
+            id={fileId}
+            className="input"
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            onChange={(e) => void onFile(e.target.files?.[0])}
+          />
+        </div>
+        <Field label="Или вставьте текст CSV / JSON">
+          <textarea
+            className="input"
+            rows={5}
+            placeholder={'product_id;price_rub;package_size;package_unit;source;date;available\npotato;65,50;1;kg;Рынок;2026-10-20;true'}
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+          />
+        </Field>
+        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+          <Field label="Источник по умолчанию">
+            <input className="input" value={source} maxLength={120} onChange={(e) => setSource(e.target.value)} />
+          </Field>
+          <Field label="Дата по умолчанию">
+            <input className="input" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+        </div>
+        {household?.store_chain_id && (
+          <Segmented
+            label="Для какого магазина"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'chain', label: `Только «${chainName ?? 'выбранная сеть'}»` },
+              { value: 'any', label: 'Любой магазин' },
+            ]}
+          />
+        )}
+        {parsed && (
+          <div className="stack" style={{ ['--gap' as string]: '8px' }} aria-live="polite">
+            <p className="small">
+              Готово к импорту: <strong>{parsed.entries.length}</strong>
+              {parsed.skippedDuplicates > 0 ? ` · пропущено дублей: ${parsed.skippedDuplicates}` : ''}
+              {parsed.errors.length > 0 ? ` · ошибок: ${parsed.errors.length}` : ''}
+            </p>
+            {parsed.errors.length > 0 && (
+              <Banner tone="warn" icon="warn">
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {parsed.errors.slice(0, 8).map((err, i) => (
+                    <li key={i} className="small">
+                      {err}
+                    </li>
+                  ))}
+                  {parsed.errors.length > 8 && <li className="small">И ещё {parsed.errors.length - 8}…</li>}
+                </ul>
+              </Banner>
+            )}
+          </div>
+        )}
+        <details className="disclosure">
+          <summary>Формат CSV и JSON</summary>
+          <p className="muted tiny" style={{ marginTop: 8 }}>
+            CSV с запятой или точкой с запятой: заголовки <code>product_id</code> (или название продукта), <code>price_rub</code> (или <code>price_kop</code>), <code>package_size</code>, <code>package_unit</code> (<code>g</code>, <code>kg</code>, <code>ml</code>, <code>l</code>, <code>pcs</code>), необязательные <code>source</code>, <code>date</code>, <code>loose</code>, <code>available</code>. Повторный импорт тех же записей пропускается.
+          </p>
+        </details>
+      </form>
+    </Sheet>
   );
 }
 
