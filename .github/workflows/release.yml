@@ -36,12 +36,12 @@ jobs:
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::Release only from main (got $GITHUB_REF)"; exit 1; fi
           version="$(tr -d '[:space:]' < VERSION)"
-          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION must be X.Y.Z"; exit 1; fi
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION must be X.Y.Z"; exit 1; }
           IFS=. read -r major minor patch <<< "$version"
           if [ "$((10#$minor))" -ge 100 ] || [ "$((10#$patch))" -ge 100 ]; then echo "::error::minor and patch must be < 100 for Android versionCode"; exit 1; fi
-          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section [$version]"; exit 1; fi
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section [$version]"; exit 1; }
           if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "::error::Tag v$version already exists"; exit 1; fi
-          grep -q "\"version\": \"$version\"" frontend/package.json || { echo "::error::frontend/package.json version differs from VERSION"; exit 1; fi
+          grep -q "\"version\": \"$version\"" frontend/package.json || { echo "::error::frontend/package.json version differs from VERSION"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   android:
@@ -160,8 +160,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           # --verbose: without it apksigner does not print which signature schemes it verified.
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee apksigner.txt
-          grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' apksigner.txt || { echo "::error::APK is not signed with scheme v2"; exit 1; fi
-          grep -q '^Verified using v3 scheme (APK Signature Scheme v3): true' apksigner.txt || { echo "::error::APK is not signed with scheme v3"; exit 1; fi
+          grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' apksigner.txt || { echo "::error::APK is not signed with scheme v2"; exit 1; }
+          grep -q '^Verified using v3 scheme (APK Signature Scheme v3): true' apksigner.txt || { echo "::error::APK is not signed with scheme v3"; exit 1; }
           # apksigner prints «Signer #1 certificate …» (older versions) or «V3.0 Signer: certificate …» (newer).
           cert="$(sed -nE 's/^(Signer #1|V3\.0 Signer:?|V2 Signer:?|Signer) ?certificate SHA-256 digest: *([0-9a-f]{64})$/\2/p' apksigner.txt | head -1)"
           if [ -z "$cert" ] || [ "$cert" != "$(cat apk/signing-cert-sha256.txt)" ]; then echo "::error::APK certificate «$cert» differs from the one checked in the Android job"; exit 1; fi
