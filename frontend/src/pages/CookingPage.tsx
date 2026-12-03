@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
-import { Empty, ErrorBox, Loading, PageHead, RecipeCover } from '../ui/kit';
+import { Banner, Empty, ErrorBox, Loading, PageHead, RecipeCover } from '../ui/kit';
 import { cookingPlan } from '../lib/cooking';
 import type { CookDay, CookTask } from '../lib/cooking';
 import { dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
@@ -17,7 +17,7 @@ function portionsLabel(n: number): string {
 
 /** «Готовка»: what to cook on which day, for how many portions, and what goes to the fridge. */
 export default function CookingPage() {
-  const { household, gateway, reportError, toast } = useApp();
+  const { household, canWrite, gateway, reportError, toast } = useApp();
   const { record, loading, error, reload } = useCurrentMenu();
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const plan = useMemo(() => (record ? cookingPlan(record.menu, record.cooked_batches) : []), [record]);
@@ -31,9 +31,11 @@ export default function CookingPage() {
         icon="chef"
         title="Пока нечего готовить"
         action={
-          <Link className="btn primary" to="/start">
-            Составить меню
-          </Link>
+          canWrite ? (
+            <Link className="btn primary" to="/start">
+              Составить меню
+            </Link>
+          ) : undefined
         }
       >
         Составьте меню — здесь появится план: что приготовить в какой день и на сколько порций.
@@ -42,6 +44,7 @@ export default function CookingPage() {
   }
 
   const cook = async (task: CookTask) => {
+    if (!canWrite) return;
     try {
       const r = await gateway.cook(record.id, task.batchId);
       toast(r.created ? `${task.recipe?.name ?? 'Блюдо'}: приготовлено, продукты списаны из остатков дома` : 'Это блюдо уже отмечено', { tone: 'success' });
@@ -58,6 +61,11 @@ export default function CookingPage() {
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '18px' }}>
       <PageHead eyebrow={`Меню с ${dayMonth(record.menu.start_date)}`} title="Готовка" subtitle="Что приготовить и когда. Отметьте «Приготовлено» — продукты спишутся из того, что есть дома." />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: отмечать приготовление и списывать остатки могут редактор и владелец семьи.
+        </Banner>
+      )}
       {open.length === 0 && (
         <Empty icon="check" title="Всё приготовлено">
           По этому меню готовить больше нечего.
@@ -65,7 +73,7 @@ export default function CookingPage() {
       )}
       {/* Today and the next cooking day are open; later days fold into one line each. */}
       {open.map((day, i) => (
-        <CookDaySection key={day.date} day={day} today={today} onCook={cook} folded={i >= 2} />
+        <CookDaySection key={day.date} day={day} today={today} canWrite={canWrite} onCook={cook} folded={i >= 2} />
       ))}
       {done.length > 0 && (
         <details className="disclosure">
@@ -74,7 +82,7 @@ export default function CookingPage() {
           </summary>
           <div className="stack" style={{ marginTop: 12 }}>
             {done.map((day) => (
-              <CookDaySection key={day.date} day={day} today={today} onCook={cook} />
+              <CookDaySection key={day.date} day={day} today={today} canWrite={canWrite} onCook={onCookFallback} />
             ))}
           </div>
         </details>
@@ -82,9 +90,12 @@ export default function CookingPage() {
       <p className="muted tiny">«Съесть до» — день, до которого блюдо запланировано в меню, а не срок годности: сроки хранения рецептов не проверены, ориентируйтесь на свои правила хранения.</p>
     </div>
   );
+  function onCookFallback(t: CookTask) {
+    return cook(t);
+  }
 }
 
-function CookDaySection({ day, today, onCook, folded = false }: { day: CookDay; today: string; onCook: (t: CookTask) => Promise<void>; folded?: boolean }) {
+function CookDaySection({ day, today, canWrite, onCook, folded = false }: { day: CookDay; today: string; canWrite: boolean; onCook: (t: CookTask) => Promise<void>; folded?: boolean }) {
   const left = day.tasks.filter((t) => !t.cooked).length;
   const counts = (
     <span className="muted small">
@@ -92,7 +103,7 @@ function CookDaySection({ day, today, onCook, folded = false }: { day: CookDay; 
       {left > 0 && day.activeMin !== null ? ` · активно ≈ ${minutes(day.activeMin)}` : ''}
     </span>
   );
-  const tasks = day.tasks.map((t) => <CookTaskCard key={t.batchId} task={t} day={day} onCook={onCook} />);
+  const tasks = day.tasks.map((t) => <CookTaskCard key={t.batchId} task={t} day={day} canWrite={canWrite} onCook={onCook} />);
   if (folded) {
     return (
       <details className="disclosure cook-day">
@@ -118,7 +129,7 @@ function CookDaySection({ day, today, onCook, folded = false }: { day: CookDay; 
   );
 }
 
-function CookTaskCard({ task: t, day, onCook }: { task: CookTask; day: CookDay; onCook: (t: CookTask) => Promise<void> }) {
+function CookTaskCard({ task: t, day, canWrite, onCook }: { task: CookTask; day: CookDay; canWrite: boolean; onCook: (t: CookTask) => Promise<void> }) {
   const sameDay = t.meals.filter((m) => m.date === day.date).map((m) => (SLOT_NAMES[m.slot] ?? m.slot).toLowerCase());
   const later = t.meals.filter((m) => m.date !== day.date).map((m) => `${(SLOT_NAMES[m.slot] ?? m.slot).toLowerCase()} ${dayMonth(m.date)}`);
   return (
@@ -154,11 +165,11 @@ function CookTaskCard({ task: t, day, onCook }: { task: CookTask; day: CookDay; 
             <span className="badge green">
               <Icon name="check" size={13} /> Приготовлено
             </span>
-          ) : (
+          ) : canWrite ? (
             <button className="btn small primary" onClick={() => void onCook(t)}>
               <Icon name="check" size={16} /> Приготовлено
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </article>

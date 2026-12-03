@@ -4,7 +4,7 @@ import type { Product, RecipeUnit } from '../engine';
 import { useApp, useLoad } from '../state/app';
 import type { PantryRecord } from '../data/types';
 import { Icon } from '../ui/icons';
-import { Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet } from '../ui/kit';
+import { Banner, Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet } from '../ui/kit';
 import { ProductPicker } from '../ui/ProductPicker';
 import { addDaysIso, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { quantity } from '../lib/format';
@@ -12,7 +12,7 @@ import { quantity } from '../lib/format';
 const LOCATIONS = ['Холодильник', 'Морозилка', 'Кладовая'];
 
 export default function PantryPage() {
-  const { gateway, catalog, reportError, toast, household } = useApp();
+  const { gateway, catalog, reportError, toast, household, canWrite } = useApp();
   const { data, loading, error, reload, setData } = useLoad(() => gateway.listPantry(), [gateway]);
   const [editing, setEditing] = useState<PantryRecord | 'new' | null>(null);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
@@ -48,14 +48,25 @@ export default function PantryPage() {
         title="Что есть дома"
         subtitle="Учитываются в списке покупок по датам готовки, если срок годности не истёк."
         actions={
-          <button className="btn primary" onClick={() => setEditing('new')}>
-            <Icon name="plus" size={18} /> Добавить
-          </button>
+          canWrite ? (
+            <button className="btn primary" onClick={() => setEditing('new')}>
+              <Icon name="plus" size={18} /> Добавить
+            </button>
+          ) : undefined
         }
       />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: добавлять и менять остатки могут редактор и владелец семьи.
+        </Banner>
+      )}
       {items.length === 0 ? (
-        <Empty icon="box" title="Пока пусто" action={<button className="btn primary" onClick={() => setEditing('new')}>Добавить продукт</button>}>
-          Добавьте то, что лежит в холодильнике и кладовой, — Foodo вычтет это из покупок.
+        <Empty
+          icon="box"
+          title="Пока пусто"
+          action={canWrite ? <button className="btn primary" onClick={() => setEditing('new')}>Добавить продукт</button> : undefined}
+        >
+          {canWrite ? 'Добавьте то, что лежит в холодильнике и кладовой, — Foodo вычтет это из покупок.' : 'Записей об остатках пока нет.'}
         </Empty>
       ) : (
         [...groups.entries()].map(([loc, list]) => (
@@ -65,30 +76,41 @@ export default function PantryPage() {
               const product = catalog.products[p.product_id];
               const expired = p.expires !== null && p.expires < today;
               const soon = !expired && p.expires !== null && p.expires <= addDaysIso(today, 2);
+              const details = (
+                <>
+                  <div style={{ fontWeight: 650 }}>{product?.name ?? p.product_id}</div>
+                  <div className="small muted">
+                    {quantity(p.qty, p.unit)}
+                    {p.expires && ` · до ${dayMonth(p.expires)}`}
+                    {expired && <span className="badge orange" style={{ marginLeft: 6 }}>просрочено</span>}
+                    {soon && <span className="badge yellow" style={{ marginLeft: 6 }}>скоро истекает</span>}
+                  </div>
+                </>
+              );
               return (
                 <div key={p.id} className="shop-line">
                   <span className="ficon" style={{ width: 36, height: 36, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--surface-2)' }}>
                     <Icon name="box" size={18} />
                   </span>
-                  <button onClick={() => setEditing(p)} style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}>
-                    <div style={{ fontWeight: 650 }}>{product?.name ?? p.product_id}</div>
-                    <div className="small muted">
-                      {quantity(p.qty, p.unit)}
-                      {p.expires && ` · до ${dayMonth(p.expires)}`}
-                      {expired && <span className="badge orange" style={{ marginLeft: 6 }}>просрочено</span>}
-                      {soon && <span className="badge yellow" style={{ marginLeft: 6 }}>скоро истекает</span>}
-                    </div>
-                  </button>
-                  <button className="icon-btn small" onClick={() => void remove(p)} aria-label={`Удалить: ${product?.name}`}>
-                    <Icon name="trash" size={18} />
-                  </button>
+                  {canWrite ? (
+                    <button onClick={() => setEditing(p)} style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}>
+                      {details}
+                    </button>
+                  ) : (
+                    <div style={{ minWidth: 0 }}>{details}</div>
+                  )}
+                  {canWrite && (
+                    <button className="icon-btn small" onClick={() => void remove(p)} aria-label={`Удалить: ${product?.name}`}>
+                      <Icon name="trash" size={18} />
+                    </button>
+                  )}
                 </div>
               );
             })}
           </section>
         ))
       )}
-      {editing && (
+      {canWrite && editing && (
         <PantrySheet
           item={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}

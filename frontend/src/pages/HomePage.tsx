@@ -104,12 +104,13 @@ function memberToday(report: MemberReport[] | null, memberId: string, date: stri
   return report?.find((r) => r.member_id === memberId)?.days.find((d) => d.date === date) ?? null;
 }
 
-function WaterQuick({ member }: { member: Member }) {
+function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean }) {
   const { gateway, reportError, toast } = useApp();
   const water = useLoad(() => gateway.water(member.id, 1), [gateway, member.id]);
   const total = water.data ? (water.data.totals[water.data.today] ?? 0) : 0;
   const goal = member.water_goal_ml ?? 2000;
   const add = async (ml: number) => {
+    if (!canWrite) return;
     try {
       await gateway.addWater(member.id, ml);
       water.reload();
@@ -134,14 +135,16 @@ function WaterQuick({ member }: { member: Member }) {
           <span className="muted small">
             {member.name}: цель {num(goal / 1000, 1)} л
           </span>
-          <div className="row wrap">
-            <button className="btn small primary" onClick={() => void add(250)} aria-label="Добавить 250 мл воды">
-              +250 мл
-            </button>
-            <button className="btn small" onClick={() => void add(500)} aria-label="Добавить 500 мл воды">
-              +500 мл
-            </button>
-          </div>
+          {canWrite && (
+            <div className="row wrap">
+              <button className="btn small primary" onClick={() => void add(250)} aria-label="Добавить 250 мл воды">
+                +250 мл
+              </button>
+              <button className="btn small" onClick={() => void add(500)} aria-label="Добавить 500 мл воды">
+                +500 мл
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -149,7 +152,7 @@ function WaterQuick({ member }: { member: Member }) {
 }
 
 function Dashboard() {
-  const { household, catalog, gateway } = useApp();
+  const { household, canWrite, catalog, gateway } = useApp();
   const navigate = useNavigate();
   const { record, loading } = useCurrentMenu();
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
@@ -190,11 +193,13 @@ function Dashboard() {
       {ended && menu && (
         <Banner icon="calendar">
           <div className="grow">
-            Меню с {dayMonth(menu.start_date)} уже закончилось. Составьте новое — повторы прошлых блюд учтутся.
+            Меню с {dayMonth(menu.start_date)} уже закончилось.{canWrite ? ' Составьте новое — повторы прошлых блюд учтутся.' : ''}
           </div>
-          <Link className="btn small" to="/menu?new=1">
-            Новое меню
-          </Link>
+          {canWrite && (
+            <Link className="btn small" to="/menu?new=1">
+              Новое меню
+            </Link>
+          )}
         </Banner>
       )}
       <div className="bento">
@@ -202,7 +207,7 @@ function Dashboard() {
           <div className="row between" style={{ alignItems: 'flex-start' }}>
             <div>
               <div className="muted small">{menu ? (inRange ? 'Сегодня в меню' : ended ? 'Первый день прошлого меню' : 'Первый день меню') : 'Меню ещё нет'}</div>
-              <h2 style={{ marginTop: 6 }}>{menu ? dishCount(meals.reduce((s, m) => s + m.items.length, 0)) : 'Составим за пару секунд'}</h2>
+              <h2 style={{ marginTop: 6 }}>{menu ? dishCount(meals.reduce((s, m) => s + m.items.length, 0)) : canWrite ? 'Составим за пару секунд' : 'Меню ещё не составлено'}</h2>
             </div>
             {day && (
               <div style={{ textAlign: 'right' }}>
@@ -228,13 +233,13 @@ function Dashboard() {
                 );
               })}
             </div>
-          ) : (
+          ) : canWrite ? (
             <Link to="/start" className="btn big" style={{ marginTop: 18, ['--btn-bg' as string]: 'var(--hero-ink)', ['--btn-ink' as string]: 'var(--hero-btn-ink)' }}>
               Составить меню
             </Link>
-          )}
+          ) : null}
         </div>
-        <WaterQuick member={first} />
+        <WaterQuick member={first} canWrite={canWrite} />
         <Link to="/shopping" className="card card-link span-2">
           <div className="feature" style={{ padding: 0 }}>
             <div className="ficon">

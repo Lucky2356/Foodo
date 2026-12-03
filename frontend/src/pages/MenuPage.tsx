@@ -57,7 +57,7 @@ function dishRefs(menu: Menu, cooked: string[], date: string, slot: string): Dis
 export default function MenuPage() {
   const { menuId } = useParams();
   const app = useApp();
-  const { gateway, household, catalog, reportError, toast, setCurrentMenuId } = app;
+  const { gateway, household, canWrite, catalog, reportError, toast, setCurrentMenuId } = app;
   const navigate = useNavigate();
   const { record, setRecord, loading, error, reload } = useCurrentMenu(menuId);
   const wide = useIsWide();
@@ -113,7 +113,7 @@ export default function MenuPage() {
       : undefined;
 
   const runOp = async (op: MenuOp, opts: { undo?: MenuOp; message?: string } = {}) => {
-    if (!record) return null;
+    if (!record || !canWrite) return null;
     setBusy(true);
     try {
       const next = await gateway.applyOp(record.id, op, record.revision);
@@ -129,7 +129,7 @@ export default function MenuPage() {
   };
 
   const quickReplace = async (ref: DishRef) => {
-    if (!ref.recipe) return;
+    if (!ref.recipe || !canWrite) return;
     const seen = [...new Set([...(offered.current.get(ref.item.id) ?? []), ref.recipe.id])];
     const next = await runOp({ op: 'replace', item_id: ref.item.id, recipe_id: null, avoid: seen });
     if (next) {
@@ -149,8 +149,8 @@ export default function MenuPage() {
   if (!household) return <Loading />;
   if (members.length === 0) {
     return (
-      <Empty page icon="users" title="Сначала семья" action={<Link className="btn primary" to="/start">Начать</Link>}>
-        Укажите, для кого готовим, — меню соберётся сразу.
+      <Empty page icon="users" title="Сначала семья" action={canWrite ? <Link className="btn primary" to="/start">Начать</Link> : undefined}>
+        {canWrite ? 'Укажите, для кого готовим, — меню соберётся сразу.' : 'В семье пока нет участников. Попросите редактора или владельца добавить их.'}
       </Empty>
     );
   }
@@ -158,10 +158,18 @@ export default function MenuPage() {
     return (
       <>
         <PageHead title="Меню" />
-        <Empty icon="calendar" title="Меню ещё нет" action={<button className="btn primary big" onClick={() => setNewOpen(true)}>Составить меню</button>}>
-          Соберём завтраки, обеды, перекусы и ужины с учётом запретов и техники на кухне.
+        <Empty
+          icon="calendar"
+          title="Меню ещё нет"
+          action={canWrite ? <button className="btn primary big" onClick={() => setNewOpen(true)}>Составить меню</button> : undefined}
+        >
+          {canWrite
+            ? 'Соберём завтраки, обеды, перекусы и ужины с учётом запретов и техники на кухне.'
+            : 'Доступ «только просмотр»: составить меню может редактор или владелец семьи.'}
         </Empty>
-        <NewMenuSheet open={newOpen} onClose={() => setNewOpen(false)} record={null} onCreated={(r) => { setCurrentMenuId(r.id); setRecord(r); }} />
+        {canWrite && (
+          <NewMenuSheet open={newOpen} onClose={() => setNewOpen(false)} record={null} onCreated={(r) => { setCurrentMenuId(r.id); setRecord(r); }} />
+        )}
       </>
     );
   }
@@ -181,7 +189,7 @@ export default function MenuPage() {
       {menu.conflicts.map((c, i) => (
         <Banner key={`${c.code}-${i}`} tone="warn" icon="warn">
           <strong>{c.message}</strong> {c.suggestion}
-          {c.code === 'unique_mode_catalog_too_small' && (
+          {canWrite && c.code === 'unique_mode_catalog_too_small' && (
             <div style={{ marginTop: 10 }}>
               <button
                 className="btn small"
@@ -202,7 +210,7 @@ export default function MenuPage() {
           {c.code === 'budget_exceeded' && (
             <div style={{ marginTop: 10 }}>
               <Link className="btn small" to="/settings/shopping#budget">
-                Изменить бюджет
+                {canWrite ? 'Изменить бюджет' : 'Посмотреть настройки бюджета'}
               </Link>
             </div>
           )}
@@ -230,12 +238,19 @@ export default function MenuPage() {
             <Link className="btn ghost" to="/cooking">
               <Icon name="chef" size={18} /> Готовка
             </Link>
-            <button className="btn primary" onClick={() => setNewOpen(true)}>
-              <Icon name="sparkle" size={18} /> Новое меню
-            </button>
+            {canWrite && (
+              <button className="btn primary" onClick={() => setNewOpen(true)}>
+                <Icon name="sparkle" size={18} /> Новое меню
+              </button>
+            )}
           </>
         }
       />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: меню можно листать и открывать рецепты, а изменять блюда и порции могут редактор и владелец семьи.
+        </Banner>
+      )}
       {problems}
       <div className="row wrap between">
         {members.length > 1 && (
@@ -274,6 +289,7 @@ export default function MenuPage() {
                       today={today}
                       kcalFor={(id) => itemKcal(ref, id)}
                       busy={busy}
+                      canWrite={canWrite}
                       onReplace={() => void quickReplace(ref)}
                       onOpen={() => setDish({ itemId: ref.item.id, date: current, slot })}
                     />
@@ -286,7 +302,7 @@ export default function MenuPage() {
                     </div>
                   ))}
                   {refs.length === 0 && unfilled.length === 0 && <p className="muted small">Ничего не запланировано.</p>}
-                  {(refs.length === 0 || unfilled.length > 0) && (
+                  {canWrite && (refs.length === 0 || unfilled.length > 0) && (
                     <div>
                       <button className="btn small" onClick={() => setAdding({ date: current, slot, memberIds: unfilled.length > 0 ? [...new Set(unfilled.flatMap((u) => u.member_ids))] : menu.member_ids })}>
                         <Icon name="plus" size={16} /> Добавить блюдо
@@ -297,7 +313,7 @@ export default function MenuPage() {
               );
             })}
           </div>
-          <DayNutrition report={report} members={members} who={viewer} date={current} />
+          <DayNutrition report={report} members={members} who={viewer} date={current} macroTolerancePct={menu.settings.tolerances?.macro_pct ?? 20} />
         </>
       ) : (
         <WeekView
@@ -321,6 +337,7 @@ export default function MenuPage() {
           dish={{ ref: dishRef, date: dish.date, slot: dish.slot }}
           members={members}
           busy={busy}
+          canWrite={canWrite}
           today={today}
           onClose={() => setDish(null)}
           runOp={async (op, opts) => {
@@ -342,7 +359,7 @@ export default function MenuPage() {
           onRecipe={(id) => navigate(`/recipes/${id}`)}
         />
       )}
-      {adding && (
+      {canWrite && adding && (
         <AddDishSheet
           target={adding}
           menu={menu}
@@ -354,7 +371,9 @@ export default function MenuPage() {
           }}
         />
       )}
-      <NewMenuSheet open={newOpen} onClose={() => setNewOpen(false)} record={record} onCreated={(r) => { setCurrentMenuId(r.id); setRecord(r); navigate('/menu'); }} />
+      {canWrite && (
+        <NewMenuSheet open={newOpen} onClose={() => setNewOpen(false)} record={record} onCreated={(r) => { setCurrentMenuId(r.id); setRecord(r); navigate('/menu'); }} />
+      )}
     </div>
   );
 }
@@ -382,6 +401,7 @@ function DishCard({
   today,
   kcalFor,
   busy,
+  canWrite,
   onReplace,
   onOpen,
 }: {
@@ -391,6 +411,7 @@ function DishCard({
   today: string;
   kcalFor: (id: string) => number;
   busy: boolean;
+  canWrite: boolean;
   onReplace: () => void;
   onOpen: () => void;
 }) {
@@ -430,11 +451,13 @@ function DishCard({
           {refData.cooked && <span className="badge green">приготовлено</span>}
         </div>
         <div className="dish-actions">
-          <button className="btn small" onClick={onReplace} disabled={busy || refData.item.pinned} title={refData.item.pinned ? 'Снимите закрепление, чтобы заменить' : undefined}>
-            <Icon name="swap" size={16} /> Заменить
-          </button>
+          {canWrite && (
+            <button className="btn small" onClick={onReplace} disabled={busy || refData.item.pinned} title={refData.item.pinned ? 'Снимите закрепление, чтобы заменить' : undefined}>
+              <Icon name="swap" size={16} /> Заменить
+            </button>
+          )}
           <button className="btn small ghost" onClick={onOpen}>
-            Ещё
+            {canWrite ? 'Ещё' : 'Подробнее'}
           </button>
         </div>
       </div>
@@ -448,7 +471,7 @@ function batchNote(ref: DishRef, today: string): string {
   return ref.cookDate >= today ? `партия: готовим ${ref.cookDate === today ? 'сегодня' : dayMonth(ref.cookDate)}` : `партия от ${dayMonth(ref.cookDate)}`;
 }
 
-function DayNutrition({ report, members, who, date }: { report: MemberReport[] | null; members: Member[]; who: string; date: string }) {
+function DayNutrition({ report, members, who, date, macroTolerancePct }: { report: MemberReport[] | null; members: Member[]; who: string; date: string; macroTolerancePct: number }) {
   if (!report) return null;
   const rows = report.filter((r) => who === 'all' || r.member_id === who);
   return (
@@ -458,6 +481,15 @@ function DayNutrition({ report, members, who, date }: { report: MemberReport[] |
         {rows.map((r) => {
           const d = r.days.find((x) => x.date === date);
           if (!d) return null;
+          const member = members.find((m) => m.id === r.member_id);
+          const mt = member?.portion_mode === 'target' ? member.macro_targets : null;
+          const macroParts = mt
+            ? ([
+                mt.protein ? `Б ${num(d.totals.protein.value)} / ${num(mt.protein)} г` : null,
+                mt.fat ? `Ж ${num(d.totals.fat.value)} / ${num(mt.fat)} г` : null,
+                mt.carbs ? `У ${num(d.totals.carbs.value)} / ${num(mt.carbs)} г` : null,
+              ].filter(Boolean) as string[])
+            : [];
           const incomplete = !d.totals.kcal.complete || !d.totals.protein.complete;
           return (
             <div key={r.member_id} className="stack" style={{ ['--gap' as string]: '8px' }}>
@@ -484,6 +516,11 @@ function DayNutrition({ report, members, who, date }: { report: MemberReport[] |
                 <p className={`small ${d.energy_status === 'ok' ? '' : 'muted'}`}>
                   Цель {num(d.energy_target)} ккал:{' '}
                   {d.energy_status === 'ok' ? 'в пределах допуска' : `${d.energy_deviation_pct > 0 ? 'больше' : 'меньше'} на ${num(Math.abs(d.energy_deviation_pct))}%`}
+                </p>
+              )}
+              {macroParts.length > 0 && (
+                <p className="small muted">
+                  Цели БЖУ (допуск {num(macroTolerancePct)}%): {macroParts.join(' · ')}
                 </p>
               )}
               {incomplete && <p className="muted tiny">Для части продуктов нет данных — значения могут быть занижены.</p>}
@@ -629,6 +666,7 @@ function DishSheet({
   dish,
   members,
   busy,
+  canWrite,
   today,
   onClose,
   runOp,
@@ -639,6 +677,7 @@ function DishSheet({
   dish: { ref: DishRef; date: string; slot: string };
   members: Member[];
   busy: boolean;
+  canWrite: boolean;
   today: string;
   onClose: () => void;
   runOp: (op: MenuOp, opts?: { undo?: MenuOp; message?: string }) => Promise<MenuRecord | null>;
@@ -674,17 +713,21 @@ function DishSheet({
           {eaters.map((id) => (
             <div key={id} className="row between">
               <span>{name(id)}</span>
-              <Stepper
-                label={`Порция: ${name(id)}`}
-                value={ref.item.portions[id] as number}
-                min={0.25}
-                max={3}
-                step={0.25}
-                format={(v) => portionLabel(v)}
-                onChange={(v) =>
-                  void runOp({ op: 'set_portion', item_id: ref.item.id, member_id: id, portion: v }, { message: `Порция: ${name(id)} — ${portionLabel(v)}`, undo: { op: 'set_portion', item_id: ref.item.id, member_id: id, portion: ref.item.portions[id] as number } })
-                }
-              />
+              {canWrite ? (
+                <Stepper
+                  label={`Порция: ${name(id)}`}
+                  value={ref.item.portions[id] as number}
+                  min={0.25}
+                  max={3}
+                  step={0.25}
+                  format={(v) => portionLabel(v)}
+                  onChange={(v) =>
+                    void runOp({ op: 'set_portion', item_id: ref.item.id, member_id: id, portion: v }, { message: `Порция: ${name(id)} — ${portionLabel(v)}`, undo: { op: 'set_portion', item_id: ref.item.id, member_id: id, portion: ref.item.portions[id] as number } })
+                  }
+                />
+              ) : (
+                <span className="muted small">{portionLabel(ref.item.portions[id] as number)}</span>
+              )}
             </div>
           ))}
         </div>
@@ -694,35 +737,39 @@ function DishSheet({
               <Icon name="book" size={18} /> Рецепт
             </button>
           )}
-          <button
-            className="btn"
-            onClick={() => void runOp({ op: 'pin', item_id: ref.item.id, pinned: !ref.item.pinned }, { message: ref.item.pinned ? 'Закрепление снято' : 'Блюдо закреплено — пересборка его не тронет', undo: { op: 'pin', item_id: ref.item.id, pinned: ref.item.pinned } })}
-          >
-            <Icon name="pin" size={18} /> {ref.item.pinned ? 'Открепить' : 'Закрепить'}
-          </button>
-          <button className="btn" onClick={() => setMoveOpen((v) => !v)} aria-expanded={moveOpen}>
-            <Icon name="calendar" size={18} /> Перенести
-          </button>
-          <button className="btn" onClick={() => void onCook()} disabled={ref.cooked}>
-            <Icon name="check" size={18} /> {ref.cooked ? 'Приготовлено' : 'Приготовлено — списать продукты'}
-          </button>
-          <button
-            className="btn danger"
-            onClick={() =>
-              void runOp(
-                { op: 'remove', item_id: ref.item.id },
-                {
-                  message: 'Блюдо убрано из меню',
-                  // Undo puts back the same dish: its portions, pin and batch.
-                  undo: recipe ? { op: 'add', date: dish.date, slot: dish.slot, recipe_id: recipe.id, member_ids: eaters, method_id: ref.methodId, portions: { ...ref.item.portions }, pinned: ref.item.pinned, batch_id: ref.batchId } : undefined,
-                },
-              )
-            }
-          >
-            <Icon name="trash" size={18} /> Убрать
-          </button>
+          {canWrite && (
+            <>
+              <button
+                className="btn"
+                onClick={() => void runOp({ op: 'pin', item_id: ref.item.id, pinned: !ref.item.pinned }, { message: ref.item.pinned ? 'Закрепление снято' : 'Блюдо закреплено — пересборка его не тронет', undo: { op: 'pin', item_id: ref.item.id, pinned: ref.item.pinned } })}
+              >
+                <Icon name="pin" size={18} /> {ref.item.pinned ? 'Открепить' : 'Закрепить'}
+              </button>
+              <button className="btn" onClick={() => setMoveOpen((v) => !v)} aria-expanded={moveOpen}>
+                <Icon name="calendar" size={18} /> Перенести
+              </button>
+              <button className="btn" onClick={() => void onCook()} disabled={ref.cooked}>
+                <Icon name="check" size={18} /> {ref.cooked ? 'Приготовлено' : 'Приготовлено — списать продукты'}
+              </button>
+              <button
+                className="btn danger"
+                onClick={() =>
+                  void runOp(
+                    { op: 'remove', item_id: ref.item.id },
+                    {
+                      message: 'Блюдо убрано из меню',
+                      // Undo puts back the same dish: its portions, pin and batch.
+                      undo: recipe ? { op: 'add', date: dish.date, slot: dish.slot, recipe_id: recipe.id, member_ids: eaters, method_id: ref.methodId, portions: { ...ref.item.portions }, pinned: ref.item.pinned, batch_id: ref.batchId } : undefined,
+                    },
+                  )
+                }
+              >
+                <Icon name="trash" size={18} /> Убрать
+              </button>
+            </>
+          )}
         </div>
-        {moveOpen && (
+        {canWrite && moveOpen && (
           <div className="card soft stack fade-in">
             <span className="label">Поменять местами с приёмом пищи</span>
             {/* One row per day: a flat list of 4 × 7 chips was hard to scan. */}
@@ -756,7 +803,7 @@ function DishSheet({
             </div>
           </div>
         )}
-        {eaters.length > 1 && (
+        {canWrite && eaters.length > 1 && (
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
             <span className="label">Отдельное блюдо для одного участника</span>
             <div className="chips">
@@ -768,31 +815,33 @@ function DishSheet({
             </div>
           </div>
         )}
-        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
-          <div className="row between">
-            <span className="label">Другие варианты</span>
-            {!candidates && (
-              <button className="btn small ghost" onClick={() => void loadCandidates()}>
-                Показать
-              </button>
-            )}
+        {canWrite && (
+          <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+            <div className="row between">
+              <span className="label">Другие варианты</span>
+              {!candidates && (
+                <button className="btn small ghost" onClick={() => void loadCandidates()}>
+                  Показать
+                </button>
+              )}
+            </div>
+            {candidates && candidates.length === 0 && <p className="muted small">Других подходящих блюд нет с учётом запретов, техники и режима повторов.</p>}
+            {candidates?.slice(0, 8).map((c) => {
+              const cr = menu.snapshot.recipes[c.recipe_id];
+              return (
+                <button
+                  key={c.recipe_id}
+                  className="card flat row"
+                  style={{ textAlign: 'left', cursor: 'pointer', padding: 10 }}
+                  disabled={busy || c.recipe_id === recipe?.id}
+                  onClick={() => void runOp({ op: 'replace', item_id: ref.item.id, recipe_id: c.recipe_id, method_id: c.method_id }, { message: 'Блюдо заменено', undo: recipe ? { op: 'replace', item_id: ref.item.id, recipe_id: recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId } : undefined })}
+                >
+                  <CandidateName id={c.recipe_id} fallback={cr?.name} />
+                </button>
+              );
+            })}
           </div>
-          {candidates && candidates.length === 0 && <p className="muted small">Других подходящих блюд нет с учётом запретов, техники и режима повторов.</p>}
-          {candidates?.slice(0, 8).map((c) => {
-            const cr = menu.snapshot.recipes[c.recipe_id];
-            return (
-              <button
-                key={c.recipe_id}
-                className="card flat row"
-                style={{ textAlign: 'left', cursor: 'pointer', padding: 10 }}
-                disabled={busy || c.recipe_id === recipe?.id}
-                onClick={() => void runOp({ op: 'replace', item_id: ref.item.id, recipe_id: c.recipe_id, method_id: c.method_id }, { message: 'Блюдо заменено', undo: recipe ? { op: 'replace', item_id: ref.item.id, recipe_id: recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId } : undefined })}
-              >
-                <CandidateName id={c.recipe_id} fallback={cr?.name} />
-              </button>
-            );
-          })}
-        </div>
+        )}
       </div>
     </Sheet>
   );
