@@ -82,6 +82,13 @@ def _mini_catalog() -> Catalog:
     )
 
 
+def _recipe_of(menu: dict[str, Any], slot: str = "lunch") -> str:
+    meal = next(m for m in menu["meals"] if m["slot"] == slot)
+    item = meal["items"][0]
+    batch = next(b for b in menu["batches"] if b["id"] == item["batch_id"])
+    return str(batch["recipe_id"])
+
+
 def test_v029_member_macro_targets_validation(alice: tuple[APIClient, dict[str, Any]]) -> None:
     ac, au = alice
     hid = household_id(au)
@@ -185,7 +192,12 @@ def test_v029_viewer_role_readonly_enforcement(
     assert bc.post(f"/api/households/{hid}/menus/{menu_id}/ops/", {"op": "remove", "item_id": "missing"}, format="json").status_code == 403
     assert bc.patch(f"/api/households/{hid}/menus/{menu_id}/shopping/", {"marks": {}}, format="json").status_code == 403
     assert bc.post(f"/api/households/{hid}/pantry/", {"product_id": "potato", "qty": 100, "unit": "g"}, format="json").status_code == 403
-    assert bc.post(f"/api/households/{hid}/prices/", {"product_id": "potato", "price_kop": 1000, "package_size": 1, "package_unit": "kg"}, format="json").status_code == 403
+    assert (
+        bc.post(
+            f"/api/households/{hid}/prices/", {"product_id": "potato", "price_kop": 1000, "package_size": 1, "package_unit": "kg"}, format="json"
+        ).status_code
+        == 403
+    )
     assert bc.post(f"/api/households/{hid}/recipes/", {"name": "Тест"}, format="json").status_code == 403
     assert bc.post(f"/api/households/{hid}/water/", {"member_id": "x", "amount_ml": 250}, format="json").status_code == 403
     assert bc.post(f"/api/households/{hid}/habits/", {"member_id": "x", "name": "Сон"}, format="json").status_code == 403
@@ -227,21 +239,29 @@ def test_v029_macro_targets_and_slot_members_engine_parity(alice: tuple[APIClien
         **prot_req,
         "members": [{**base_member, "macro_targets": {"protein": 21, "fat": 6, "carbs": 114}}],
     }
-    assert generate_menu(prot_req, cat)["menu"]["meals"][0]["items"][0]["recipe_id"] == "high_protein"
-    assert generate_menu(carb_req, cat)["menu"]["meals"][0]["items"][0]["recipe_id"] == "high_carb"
+    assert _recipe_of(generate_menu(prot_req, cat)["menu"]) == "high_protein"
+    assert _recipe_of(generate_menu(carb_req, cat)["menu"]) == "high_carb"
 
     simple_base = generate_menu({**prot_req, "members": [{**base_member, "portion_mode": "simple", "macro_targets": None}]}, cat)["menu"]
-    simple_macros = generate_menu({**prot_req, "members": [{**base_member, "portion_mode": "simple", "macro_targets": {"protein": 150, "fat": 10, "carbs": 10}}]}, cat)["menu"]
-    assert simple_macros["meals"][0]["items"][0]["recipe_id"] == simple_base["meals"][0]["items"][0]["recipe_id"]
+    simple_macros = generate_menu(
+        {**prot_req, "members": [{**base_member, "portion_mode": "simple", "macro_targets": {"protein": 150, "fat": 10, "carbs": 10}}]}, cat
+    )["menu"]
+    assert _recipe_of(simple_macros) == _recipe_of(simple_base)
 
-    # API integration for slot_members + macro_pct tolerance
     ac, au = alice
     hid = household_id(au)
     m1 = add_member(ac, hid, name="Аня", portion_mode="target", kcal_target=1800, macro_targets={"protein": 120, "fat": 60, "carbs": 180})
     m2 = add_member(ac, hid, name="Боря", portion_mode="simple")
     patched = ac.patch(
         f"/api/households/{hid}/",
-        {"settings": {"slots": ["breakfast", "dinner"], "days": 1, "plan": {"tolerances": {"energy_pct": 10, "macro_pct": 5}, "slot_members": {"breakfast": [m1["id"]], "dinner": [m1["id"], m2["id"]]}}}},
+        {
+            "settings": {
+                "slots": ["breakfast", "dinner"],
+                "days": 1,
+                "slot_members": {"breakfast": [m1["id"]], "dinner": [m1["id"], m2["id"]]},
+                "plan": {"tolerances": {"energy_pct": 10, "macro_pct": 5}},
+            }
+        },
         format="json",
     )
     assert patched.status_code == 200
