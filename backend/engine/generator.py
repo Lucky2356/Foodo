@@ -134,7 +134,9 @@ def validate_plan_request(req: JSON, catalog: Catalog) -> None:
     if limit is not None and (not _is_int(limit) or limit < 0):
         raise EngineError("invalid_budget", "Бюджет должен быть неотрицательной суммой.")
     macro_pct = (s.get("tolerances") or {}).get("macro_pct")
-    if macro_pct is not None and (isinstance(macro_pct, bool) or not isinstance(macro_pct, (int, float)) or not math.isfinite(macro_pct) or not 1 <= macro_pct <= 80):
+    if macro_pct is not None and (
+        isinstance(macro_pct, bool) or not isinstance(macro_pct, (int, float)) or not math.isfinite(macro_pct) or not 1 <= macro_pct <= 80
+    ):
         raise EngineError("invalid_tolerance", "Допуск по БЖУ должен быть от 1 до 80%.")
     if not any(m["id"] == s["diet_mode"] for m in catalog.reference["diet_modes"]):
         raise EngineError("unknown_diet_mode", "Неизвестный режим питания.")
@@ -272,13 +274,9 @@ class _Planner:
             self.kcal_targets[m["id"]] = m["kcal_target"] if m["portion_mode"] == "target" and m.get("kcal_target") else None
             self.kcal_guides[m["id"]] = None if m["portion_mode"] == "target" else energy_guide(m)
             raw_macro = m.get("macro_targets") if m["portion_mode"] == "target" else None
-            has_macro = isinstance(raw_macro, dict) and any(
-                raw_macro.get(k) is not None and raw_macro.get(k) > 0 for k in MACRO_KEYS
-            )
+            has_macro = isinstance(raw_macro, dict) and any(raw_macro.get(k) is not None and raw_macro.get(k) > 0 for k in MACRO_KEYS)
             self.macro_targets[m["id"]] = (
-                {k: float(raw_macro[k]) if raw_macro.get(k) is not None and raw_macro.get(k) > 0 else None for k in MACRO_KEYS}
-                if has_macro
-                else None
+                {k: float(raw_macro[k]) if raw_macro.get(k) is not None and raw_macro.get(k) > 0 else None for k in MACRO_KEYS} if has_macro else None
             )
             targets: dict[str, float] = {}
             if vit["enabled"]:
