@@ -274,10 +274,14 @@ class _Planner:
             self.kcal_targets[m["id"]] = m["kcal_target"] if m["portion_mode"] == "target" and m.get("kcal_target") else None
             self.kcal_guides[m["id"]] = None if m["portion_mode"] == "target" else energy_guide(m)
             raw_macro = m.get("macro_targets") if m["portion_mode"] == "target" else None
-            has_macro = isinstance(raw_macro, dict) and any(raw_macro.get(k) is not None and raw_macro.get(k) > 0 for k in MACRO_KEYS)
-            self.macro_targets[m["id"]] = (
-                {k: float(raw_macro[k]) if raw_macro.get(k) is not None and raw_macro.get(k) > 0 else None for k in MACRO_KEYS} if has_macro else None
-            )
+            if isinstance(raw_macro, dict):
+                parsed_macro: dict[str, float | None] = {}
+                for k in MACRO_KEYS:
+                    v = raw_macro.get(k)
+                    parsed_macro[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+                self.macro_targets[m["id"]] = parsed_macro if any(val is not None for val in parsed_macro.values()) else None
+            else:
+                self.macro_targets[m["id"]] = None
             targets: dict[str, float] = {}
             if vit["enabled"]:
                 for t in resolve_vitamin_targets(catalog, m, vit["target_set"], vit["demo"]):
