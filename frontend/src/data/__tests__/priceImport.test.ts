@@ -20,7 +20,7 @@ describe('price CSV/JSON import and v0.2.9 guest validation', () => {
     const csv = [
       '\uFEFFпродукт;цена;размер;единица;дата;источник;наличие',
       `potato;79,50;1;кг;01.12.2026;Чек;да`,
-      `${potatoName};85;1;кг;01.12.2026;Дубль;да`,
+      `${potatoName};79,50;1;кг;01.12.2026;Дубль;да`,
       `carrot;45.20;500;г;;Магазин;нет`,
     ].join('\n');
 
@@ -56,7 +56,7 @@ describe('price CSV/JSON import and v0.2.9 guest validation', () => {
     });
   });
 
-  it('deduplicates against existing prices and reports row-level validation errors', () => {
+  it('deduplicates exact repeats against existing prices while reporting row errors', () => {
     const existing: OwnPrice[] = [
       {
         id: 'p1',
@@ -74,7 +74,7 @@ describe('price CSV/JSON import and v0.2.9 guest validation', () => {
     ];
     const json = JSON.stringify({
       entries: [
-        { product_id: 'potato', price: 62, package_size: 1, package_unit: 'kg', date: '2026-12-01' },
+        { product_id: 'potato', price: 60, package_size: 1, package_unit: 'kg', date: '2026-12-01' },
         { product_id: 'missing_item', price: 50, package_size: 1, package_unit: 'kg' },
         { product_id: 'potato', price_kop: 0, package_size: 1, package_unit: 'kg' },
         { product_id: 'potato', price: 50, package_size: 1, package_unit: 'ml' },
