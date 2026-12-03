@@ -183,7 +183,7 @@ export function parsePriceImport(text: string, catalog: Catalog, opts: PriceImpo
     return { entries: [], errors: ['Файл или текст пуст.'], skippedDuplicates: 0 };
   }
 
-  let rows: Record<string, unknown>[] = [];
+  const rows: Record<string, unknown>[] = [];
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     let parsed: unknown;
     try {
