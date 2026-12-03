@@ -36,6 +36,21 @@ export function rangeError(key: MemberLimitKey, value: number | null | undefined
   return null;
 }
 
+export function macroError(label: string, value: number | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return Number.isFinite(value) && value >= 1 && value <= 1000 ? null : `${label} — от 1 до 1 000 г.`;
+}
+
+export function macroToleranceError(value: number | null | undefined): string | null {
+  if (value === null || value === undefined) return 'Укажите допуск от 1 до 80%.';
+  return Number.isFinite(value) && value >= 1 && value <= 80 ? null : 'Допуск по БЖУ — от 1 до 80%.';
+}
+
+export function vitaminTargetError(value: number | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return Number.isFinite(value) && value >= 0.001 && value <= 100000 ? null : 'Значение — от 0,001 до 100 000.';
+}
+
 /** A non-negative amount of money in roubles, or null for «no limit». */
 export function budgetError(value: number | null): string | null {
   if (value === null) return null;
