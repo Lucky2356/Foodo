@@ -49,6 +49,7 @@ SCORE = {
     "vitamins": 1,
     "energyFit": 4,
     "energyGuide": 4,
+    "macroFit": 2,
     "samePrimaryRecent": -0.7,
     "dietBonusCap": 1.5,
     "previousMenu": -1,
@@ -57,6 +58,8 @@ SCORE = {
     "budgetExceededPenalty": 1000,
     "maxEvaluations": 250000,
 }
+
+MACRO_KEYS = ("protein", "fat", "carbs")
 
 DEFAULT_SETTINGS: JSON = {
     "skill": "any",
@@ -130,6 +133,11 @@ def validate_plan_request(req: JSON, catalog: Catalog) -> None:
     limit = s["budget"]["limit_kop"]
     if limit is not None and (not _is_int(limit) or limit < 0):
         raise EngineError("invalid_budget", "Бюджет должен быть неотрицательной суммой.")
+    macro_pct = (s.get("tolerances") or {}).get("macro_pct")
+    if macro_pct is not None and (
+        isinstance(macro_pct, bool) or not isinstance(macro_pct, (int, float)) or not math.isfinite(macro_pct) or not 1 <= macro_pct <= 80
+    ):
+        raise EngineError("invalid_tolerance", "Допуск по БЖУ должен быть от 1 до 80%.")
     if not any(m["id"] == s["diet_mode"] for m in catalog.reference["diet_modes"]):
         raise EngineError("unknown_diet_mode", "Неизвестный режим питания.")
     for limit_value in (s["max_total_min"], s.get("max_total_min_weekend")):
@@ -147,6 +155,12 @@ def validate_plan_request(req: JSON, catalog: Catalog) -> None:
         tol = m.get("spice_tolerance")
         if tol is not None and (not _is_int(tol) or tol < 0 or tol > 2):
             raise EngineError("invalid_spice_tolerance", f"Допустимая острота у участника «{m['name']}» должна быть 0, 1 или 2.")
+        mt = m.get("macro_targets")
+        if mt is not None:
+            for k in MACRO_KEYS:
+                v = mt.get(k)
+                if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 1 <= v <= 1000):
+                    raise EngineError("invalid_macro_target", f"Цель по БЖУ у участника «{m['name']}» должна быть от 1 до 1000 г.")
     vit = s["vitamins"]
     if vit["enabled"] and vit["target_set"]:
         target_set = catalog.target_sets.get(vit["target_set"])
@@ -253,11 +267,21 @@ class _Planner:
         self.main_products: dict[str, list[str]] = {rid: main_products(catalog, catalog.recipes[rid]) for rid in self.recipes}
         self.kcal_targets: dict[str, float | None] = {}
         self.kcal_guides: dict[str, float | None] = {}
+        self.macro_targets: dict[str, dict[str, float | None] | None] = {}
         self.vit_targets: dict[str, dict[str, float]] = {}
         vit = req["settings"]["vitamins"]
         for m in req["members"]:
             self.kcal_targets[m["id"]] = m["kcal_target"] if m["portion_mode"] == "target" and m.get("kcal_target") else None
             self.kcal_guides[m["id"]] = None if m["portion_mode"] == "target" else energy_guide(m)
+            raw_macro = m.get("macro_targets") if m["portion_mode"] == "target" else None
+            if isinstance(raw_macro, dict):
+                parsed_macro: dict[str, float | None] = {}
+                for k in MACRO_KEYS:
+                    v = raw_macro.get(k)
+                    parsed_macro[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+                self.macro_targets[m["id"]] = parsed_macro if any(val is not None for val in parsed_macro.values()) else None
+            else:
+                self.macro_targets[m["id"]] = None
             targets: dict[str, float] = {}
             if vit["enabled"]:
                 for t in resolve_vitamin_targets(catalog, m, vit["target_set"], vit["demo"]):
@@ -356,6 +380,36 @@ class _Planner:
             miss = min(1, abs(portions.get(m["id"], 0) * serving - meal_kcal) / meal_kcal)
             total += (SCORE["energyFit"] if target is not None else SCORE["energyGuide"]) * miss
             n += 1
+        return 0 if n == 0 else total / n
+
+    def macro_penalty(self, recipe_id: str, slot: str, portions: dict[str, float], people: list[JSON]) -> float:
+        """Twin of macroPenalty in generator.ts: penalises macro deviations beyond tolerances.macro_pct."""
+        serving = self.per_serving(recipe_id)
+        tol = clamp((self.req["settings"].get("tolerances") or {}).get("macro_pct", 20), 1, 80) / 100
+        share = self.slot_share.get(slot, 0)
+        if not share > 0:
+            return 0
+        total: float = 0
+        n = 0
+        for m in people:
+            targets = self.macro_targets.get(m["id"])
+            if targets is None:
+                continue
+            factor = portions.get(m["id"], 0)
+            for key in MACRO_KEYS:
+                daily = targets[key]
+                if daily is None:
+                    continue
+                amount = serving[key]
+                if not amount["complete"] and not amount["value"] > 0:
+                    continue
+                meal_target = daily * share
+                if not meal_target > 0:
+                    continue
+                rel = abs(factor * amount["value"] - meal_target) / meal_target
+                miss = max(0, min(1, rel - tol))
+                total += SCORE["macroFit"] * miss
+                n += 1
         return 0 if n == 0 else total / n
 
     def repeat_allowed(self, state: _State, recipe_id: str, day: int) -> bool:
@@ -465,6 +519,7 @@ class _Planner:
         if cost_weight > 0 and budget_per_meal > 0:
             score -= cost_weight * self.estimate_cost(recipe_id, total) / budget_per_meal
         score -= self.energy_penalty(recipe_id, slot, portions, people)
+        score -= self.macro_penalty(recipe_id, slot, portions, people)
         if s["vitamins"]["enabled"] and people:
             score += SCORE["vitamins"] * self.vitamin_gain(state, recipe_id, portions, people) / len(people)
         return score

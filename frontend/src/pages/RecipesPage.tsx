@@ -12,7 +12,7 @@ import { CATEGORY_NAMES, matchesSearch, QUICK_EXCLUSIONS, searchTokens, SKILL_NA
 const PAGE = 24;
 
 export function RecipeCard({ recipe }: { recipe: Recipe }) {
-  const { catalog, favorites, toggleFavorite } = useApp();
+  const { catalog, favorites, toggleFavorite, canWrite } = useApp();
   const s = summarize(catalog, recipe);
   const fav = favorites.has(recipe.id);
   return (
@@ -39,21 +39,23 @@ export function RecipeCard({ recipe }: { recipe: Recipe }) {
           </div>
         </div>
       </Link>
-      <button
-        className={`icon-btn ${fav ? 'active' : ''}`}
-        style={{ position: 'absolute', top: 8, right: 8, background: 'color-mix(in srgb, var(--surface) 85%, transparent)' }}
-        aria-pressed={fav}
-        aria-label={fav ? `Убрать из избранного: ${recipe.name}` : `В избранное: ${recipe.name}`}
-        onClick={() => void toggleFavorite(recipe.id)}
-      >
-        <Icon name="heart" fill={fav ? 'currentColor' : 'none'} />
-      </button>
+      {canWrite && (
+        <button
+          className={`icon-btn ${fav ? 'active' : ''}`}
+          style={{ position: 'absolute', top: 8, right: 8, background: 'color-mix(in srgb, var(--surface) 85%, transparent)' }}
+          aria-pressed={fav}
+          aria-label={fav ? `Убрать из избранного: ${recipe.name}` : `В избранное: ${recipe.name}`}
+          onClick={() => void toggleFavorite(recipe.id)}
+        >
+          <Icon name="heart" fill={fav ? 'currentColor' : 'none'} />
+        </button>
+      )}
     </article>
   );
 }
 
 export default function RecipesPage() {
-  const { household } = useApp();
+  const { household, canWrite } = useApp();
   // Own recipes are listed together with the public ones (marked «Мой рецепт»).
   const { catalog } = useFullCatalog();
   const [query, setQuery] = useState('');
@@ -139,9 +141,11 @@ export default function RecipesPage() {
         title="Рецепты"
         subtitle={`${Object.values(catalog.recipes).filter((r) => r.visibility !== 'private').length} блюд с шагами, КБЖУ и граммовками`}
         actions={
-          <Link className="btn ghost" to="/recipes/new">
-            <Icon name="plus" size={18} /> Свой рецепт
-          </Link>
+          canWrite ? (
+            <Link className="btn ghost" to="/recipes/new">
+              <Icon name="plus" size={18} /> Свой рецепт
+            </Link>
+          ) : undefined
         }
       />
       <div className="row">

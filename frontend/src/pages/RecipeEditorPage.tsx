@@ -23,7 +23,15 @@ type DraftIngredient = Omit<Ingredient, 'qty'> & { qty: number | null };
 /** A private recipe: visible only to this household, used by the generator like any other. */
 export default function RecipeEditorPage() {
   const { recipeId } = useParams();
+  const { canWrite } = useApp();
   const { catalog, custom, loading } = useFullCatalog();
+  if (!canWrite) {
+    return (
+      <Empty page icon="shield" title="Доступ «только просмотр»" action={<Link className="btn primary" to="/recipes">К рецептам</Link>}>
+        Создавать и изменять свои рецепты могут редактор и владелец семьи.
+      </Empty>
+    );
+  }
   if (recipeId) {
     const existing = custom.find((r) => r.id === recipeId);
     if (!existing) {

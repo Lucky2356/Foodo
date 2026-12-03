@@ -20,7 +20,11 @@ function minutes(t: number | null): string {
 
 export function menuSummary(h: HouseholdView): string {
   const n = h.settings.slots.length;
-  return [`${n} ${plural(n, 'приём', 'приёма', 'приёмов')} пищи`, daysLabel(h.settings.days), REPEAT[h.settings.plan.repeat.mode]].join(' · ');
+  const sm = h.settings.slot_members;
+  const customSlots = Boolean(sm && h.members.length > 1 && h.settings.slots.some((s) => Array.isArray(sm[s]) && sm[s].length < h.members.length));
+  return [`${n} ${plural(n, 'приём', 'приёма', 'приёмов')} пищи`, daysLabel(h.settings.days), REPEAT[h.settings.plan.repeat.mode], customSlots ? 'разные участники' : null]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export function kitchenSummary(h: HouseholdView): string {

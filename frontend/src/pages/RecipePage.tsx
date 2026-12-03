@@ -24,7 +24,7 @@ function fmtQty(qty: number): string {
 
 export default function RecipePage() {
   const { recipeId = '' } = useParams();
-  const { gateway, household, favorites, toggleFavorite, reportError, toast, bump } = useApp();
+  const { gateway, household, canWrite, favorites, toggleFavorite, reportError, toast, bump } = useApp();
   const custom = useFullCatalog();
   const catalog = custom.catalog;
   const recipe = catalog.recipes[recipeId];
@@ -101,20 +101,24 @@ export default function RecipePage() {
             <button className="btn primary" onClick={() => setCooking(true)}>
               <Icon name="play" size={18} /> Режим готовки
             </button>
-            <button className="btn" onClick={() => setAddOpen(true)}>
-              <Icon name="calendar" size={18} /> В меню
-            </button>
-            <button className={`btn ghost ${fav ? 'active' : ''}`} aria-pressed={fav} onClick={() => void toggleFavorite(recipe.id)}>
-              <Icon name="heart" size={18} fill={fav ? 'currentColor' : 'none'} /> {fav ? 'В избранном' : 'В избранное'}
-            </button>
-            {recipe.visibility === 'private' && (
+            {canWrite && (
               <>
-                <Link className="btn ghost" to={`/recipes/${recipe.id}/edit`}>
-                  <Icon name="edit" size={18} /> Изменить
-                </Link>
-                <button className="btn ghost" onClick={() => setDeleteOpen(true)}>
-                  <Icon name="trash" size={18} /> Удалить
+                <button className="btn" onClick={() => setAddOpen(true)}>
+                  <Icon name="calendar" size={18} /> В меню
                 </button>
+                <button className={`btn ghost ${fav ? 'active' : ''}`} aria-pressed={fav} onClick={() => void toggleFavorite(recipe.id)}>
+                  <Icon name="heart" size={18} fill={fav ? 'currentColor' : 'none'} /> {fav ? 'В избранном' : 'В избранное'}
+                </button>
+                {recipe.visibility === 'private' && (
+                  <>
+                    <Link className="btn ghost" to={`/recipes/${recipe.id}/edit`}>
+                      <Icon name="edit" size={18} /> Изменить
+                    </Link>
+                    <button className="btn ghost" onClick={() => setDeleteOpen(true)}>
+                      <Icon name="trash" size={18} /> Удалить
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -179,7 +183,6 @@ export default function RecipePage() {
           </section>
         </div>
       </div>
-
 
       <div className="bento">
         <section className="card span-3 stack">
@@ -283,8 +286,8 @@ export default function RecipePage() {
       </section>
 
       {cooking && <CookMode recipe={recipe} method={method} onClose={() => setCooking(false)} />}
-      {addOpen && <AddToMenuSheet recipe={recipe} onClose={() => setAddOpen(false)} />}
-      {deleteOpen && (
+      {canWrite && addOpen && <AddToMenuSheet recipe={recipe} onClose={() => setAddOpen(false)} />}
+      {canWrite && deleteOpen && (
         <Sheet
           open
           onClose={() => setDeleteOpen(false)}

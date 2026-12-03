@@ -1,6 +1,6 @@
 import { isIsoDate, toBase } from '../engine';
 import type { Catalog, Member, Recipe } from '../engine';
-import { MEMBER_LIMITS, rangeError } from '../lib/numbers';
+import { MEMBER_LIMITS, macroError, rangeError, vitaminTargetError } from '../lib/numbers';
 import type { MemberLimitKey } from '../lib/numbers';
 import { customRecipeErrors } from '../lib/recipeValidation';
 import type { GuestExport } from './backup';
@@ -29,6 +29,23 @@ function memberProblem(m: unknown): string | null {
     if (v !== null && v !== undefined && typeof v !== 'number') return `${MEMBER_LIMITS[key].label.toLowerCase()} — не число`;
     const error = rangeError(key, v as number | null | undefined);
     if (error) return error;
+  }
+  if (m.macro_targets !== undefined && m.macro_targets !== null) {
+    if (!isObj(m.macro_targets)) return 'цели по БЖУ повреждены';
+    for (const [k, label] of [['protein', 'Белки'], ['fat', 'Жиры'], ['carbs', 'Углеводы']] as const) {
+      const v = m.macro_targets[k];
+      if (v !== null && v !== undefined && typeof v !== 'number') return `${label} — не число`;
+      const err = macroError(label, v as number | null | undefined);
+      if (err) return err;
+    }
+  }
+  if (m.vitamin_targets_manual !== undefined && m.vitamin_targets_manual !== null) {
+    if (!Array.isArray(m.vitamin_targets_manual) || m.vitamin_targets_manual.length > 20) return 'ручные цели по витаминам повреждены';
+    for (const t of m.vitamin_targets_manual) {
+      if (!isObj(t) || typeof t.nutrient !== 'string' || typeof t.form !== 'string' || typeof t.value !== 'number') return 'ручная цель по витамину повреждена';
+      const err = vitaminTargetError(t.value);
+      if (err) return err;
+    }
   }
   return null;
 }

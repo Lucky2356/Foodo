@@ -69,6 +69,8 @@ export const SCORE = {
   energyFit: 4,
   /** The same for an adult on simple portions, against a guide energy (see energyGuide). */
   energyGuide: 4,
+  /** Penalty per 100 % excess beyond tolerances.macro_pct when member macro_targets are set. */
+  macroFit: 2,
   /** The dish's main product (meat, fish, legumes, a grain, potatoes) was already eaten today or yesterday. */
   samePrimaryRecent: -0.7,
   /** Upper bound of the summed positive diet-mode weights of one dish. */
@@ -80,6 +82,8 @@ export const SCORE = {
   budgetExceededPenalty: 1000,
   maxEvaluations: 250000,
 } as const;
+
+const MACRO_KEYS = ['protein', 'fat', 'carbs'] as const;
 
 export const DEFAULT_SETTINGS: PlanRequest['settings'] = {
   skill: 'any',
@@ -157,6 +161,9 @@ export function validatePlanRequest(req: PlanRequest, catalog: Catalog): void {
   if (s.budget.limit_kop !== null && (!Number.isInteger(s.budget.limit_kop) || s.budget.limit_kop < 0)) {
     throw new EngineError('invalid_budget', 'Бюджет должен быть неотрицательной суммой.');
   }
+  if (s.tolerances?.macro_pct !== undefined && (!Number.isFinite(s.tolerances.macro_pct) || s.tolerances.macro_pct < 1 || s.tolerances.macro_pct > 80)) {
+    throw new EngineError('invalid_tolerance', 'Допуск по БЖУ должен быть от 1 до 80%.');
+  }
   if (!catalog.reference.diet_modes.some((m) => m.id === s.diet_mode)) {
     throw new EngineError('unknown_diet_mode', 'Неизвестный режим питания.');
   }
@@ -177,6 +184,14 @@ export function validatePlanRequest(req: PlanRequest, catalog: Catalog): void {
     const tol = m.spice_tolerance;
     if (tol !== undefined && tol !== null && (!Number.isInteger(tol) || tol < 0 || tol > 2)) {
       throw new EngineError('invalid_spice_tolerance', `Допустимая острота у участника «${m.name}» должна быть 0, 1 или 2.`);
+    }
+    if (m.macro_targets != null) {
+      for (const k of MACRO_KEYS) {
+        const v = m.macro_targets[k];
+        if (v !== undefined && v !== null && (!Number.isFinite(v) || v < 1 || v > 1000)) {
+          throw new EngineError('invalid_macro_target', `Цель по БЖУ у участника «${m.name}» должна быть от 1 до 1000 г.`);
+        }
+      }
     }
   }
   if (s.vitamins.enabled && s.vitamins.target_set) {
@@ -229,6 +244,7 @@ class Planner {
   readonly vitTargets = new Map<string, Map<VitaminId, number>>();
   readonly kcalTargets = new Map<string, number | null>();
   readonly kcalGuides = new Map<string, number | null>();
+  readonly macroTargets = new Map<string, { protein: number | null; fat: number | null; carbs: number | null } | null>();
   readonly mainProducts = new Map<string, string[]>();
   readonly previous: Set<string>;
   readonly memberOrder: Map<string, number>;
@@ -260,6 +276,22 @@ class Planner {
     for (const m of req.members) {
       this.kcalTargets.set(m.id, m.portion_mode === 'target' && m.kcal_target ? m.kcal_target : null);
       this.kcalGuides.set(m.id, m.portion_mode === 'target' ? null : energyGuide(m));
+      const rawMacro = m.portion_mode === 'target' ? m.macro_targets : null;
+      const hasMacro =
+        rawMacro != null &&
+        ((rawMacro.protein != null && rawMacro.protein > 0) ||
+          (rawMacro.fat != null && rawMacro.fat > 0) ||
+          (rawMacro.carbs != null && rawMacro.carbs > 0));
+      this.macroTargets.set(
+        m.id,
+        hasMacro
+          ? {
+              protein: rawMacro.protein != null && rawMacro.protein > 0 ? rawMacro.protein : null,
+              fat: rawMacro.fat != null && rawMacro.fat > 0 ? rawMacro.fat : null,
+              carbs: rawMacro.carbs != null && rawMacro.carbs > 0 ? rawMacro.carbs : null,
+            }
+          : null,
+      );
       const vit = new Map<VitaminId, number>();
       if (req.settings.vitamins.enabled) {
         for (const t of resolveVitaminTargets(catalog, m, req.settings.vitamins.target_set, req.settings.vitamins.demo)) {
@@ -378,6 +410,37 @@ class Planner {
     return n === 0 ? 0 : sum / n;
   }
 
+  /**
+   * Penalises deviations from per-member macro_targets beyond settings.tolerances.macro_pct.
+   * Returns 0 when no participant has macro_targets configured.
+   */
+  macroPenalty(recipeId: string, slot: string, portions: Map<string, number>, people: Participant[]): number {
+    const serving = this.perServing(recipeId);
+    const tol = clamp(this.req.settings.tolerances?.macro_pct ?? 20, 1, 80) / 100;
+    const share = this.slotShare.get(slot) ?? 0;
+    if (!(share > 0)) return 0;
+    let sum = 0;
+    let n = 0;
+    for (const p of people) {
+      const targets = this.macroTargets.get(p.member.id) ?? null;
+      if (!targets) continue;
+      const factor = portions.get(p.member.id) ?? 0;
+      for (const key of MACRO_KEYS) {
+        const daily = targets[key];
+        if (daily === null) continue;
+        const amount = serving[key];
+        if (!amount.complete && !(amount.value > 0)) continue;
+        const mealTarget = daily * share;
+        if (!(mealTarget > 0)) continue;
+        const rel = Math.abs(factor * amount.value - mealTarget) / mealTarget;
+        const miss = Math.max(0, Math.min(1, rel - tol));
+        sum += SCORE.macroFit * miss;
+        n += 1;
+      }
+    }
+    return n === 0 ? 0 : sum / n;
+  }
+
   repeatAllowed(state: BuildState, recipeId: string, day: number): boolean {
     const r = this.req.settings.repeat;
     const uses = state.uses.get(recipeId) ?? 0;
@@ -487,6 +550,7 @@ class Planner {
       score -= (costWeight * this.estimateCost(recipeId, total)) / budgetPerMeal;
     }
     score -= this.energyPenalty(recipeId, slot, portions, people);
+    score -= this.macroPenalty(recipeId, slot, portions, people);
     if (s.vitamins.enabled && people.length > 0) {
       // Averaged per participant. Coverage above the target adds nothing (the gain saturates).
       score += (SCORE.vitamins * this.vitaminGain(state, recipeId, portions, people)) / people.length;

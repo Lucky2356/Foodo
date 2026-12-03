@@ -7,7 +7,7 @@ import { Banner, Empty, Loading, PageHead, Segmented } from '../ui/kit';
 import { addDaysIso, dayMonth, localDate, timeZoneName, weekdayShort } from '../lib/dates';
 import { num } from '../lib/format';
 
-function WaterCard({ member }: { member: Member }) {
+function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) {
   const { gateway, reportError, toast } = useApp();
   const water = useLoad(() => gateway.water(member.id, 7), [gateway, member.id]);
   const goal = member.water_goal_ml ?? 2000;
@@ -15,6 +15,7 @@ function WaterCard({ member }: { member: Member }) {
   const today = water.data?.today ?? localDate(member.timezone ?? 'Europe/Moscow');
   const total = water.data?.totals[today] ?? 0;
   const add = async (ml: number) => {
+    if (!canWrite) return;
     try {
       await gateway.addWater(member.id, ml);
       water.reload();
@@ -51,13 +52,15 @@ function WaterCard({ member }: { member: Member }) {
           {water.error}
         </Banner>
       )}
-      <div className="row wrap">
-        {[150, 250, 330, 500].map((ml) => (
-          <button key={ml} className={`btn ${ml === 250 ? 'primary' : ''}`} onClick={() => void add(ml)}>
-            <Icon name="drop" size={18} /> +{ml} мл
-          </button>
-        ))}
-      </div>
+      {canWrite && (
+        <div className="row wrap">
+          {[150, 250, 330, 500].map((ml) => (
+            <button key={ml} className={`btn ${ml === 250 ? 'primary' : ''}`} onClick={() => void add(ml)}>
+              <Icon name="drop" size={18} /> +{ml} мл
+            </button>
+          ))}
+        </div>
+      )}
       <div
         className="row"
         style={{ alignItems: 'flex-end', height: 90, ['--gap' as string]: '8px' }}
@@ -81,7 +84,7 @@ function WaterCard({ member }: { member: Member }) {
 const HABIT_IDEAS = ['Овощи к обеду', 'Прогулка 30 минут', 'Без сладкого после ужина'];
 
 export default function HabitsPage() {
-  const { household, gateway, reportError, toast } = useApp();
+  const { household, canWrite, gateway, reportError, toast } = useApp();
   const members = household?.members ?? [];
   const [who, setWho] = useState<string | null>(null);
   const habits = useLoad(() => gateway.habits(), [gateway]);
@@ -91,7 +94,7 @@ export default function HabitsPage() {
     return (
       <>
         <PageHead eyebrow="Каждый день" title="Вода и привычки" />
-        <Empty icon="users" title="Сначала семья" action={<Link className="btn primary" to="/start">Начать</Link>}>
+        <Empty icon="users" title="Сначала семья" action={canWrite ? <Link className="btn primary" to="/start">Начать</Link> : undefined}>
           Вода и привычки ведутся для каждого участника отдельно — укажите, кто в семье.
         </Empty>
       </>
@@ -99,7 +102,7 @@ export default function HabitsPage() {
   const member = members.find((m) => m.id === who) ?? (members[0] as Member);
   const addHabit = async (habitName: string) => {
     const clean = habitName.trim();
-    if (!clean) return;
+    if (!clean || !canWrite) return;
     try {
       await gateway.addHabit(member.id, clean);
       setName('');
@@ -114,8 +117,13 @@ export default function HabitsPage() {
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '16px' }}>
       <PageHead eyebrow="Каждый день" title="Вода и привычки" />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: добавлять воду и отмечать привычки могут редактор и владелец семьи.
+        </Banner>
+      )}
       {members.length > 1 && <Segmented label="Участник" value={member.id} onChange={setWho} options={members.map((m) => ({ value: m.id, label: m.name }))} />}
-      <WaterCard key={member.id} member={member} />
+      <WaterCard key={member.id} member={member} canWrite={canWrite} />
       <section className="card stack">
         <h2 className="h3">Привычки</h2>
         {habits.error && (
@@ -125,14 +133,16 @@ export default function HabitsPage() {
         )}
         {!habits.loading && !habits.error && mine.length === 0 && (
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
-            <p className="muted small">Пока привычек нет. Добавьте свою или начните с готовой:</p>
-            <div className="chips">
-              {HABIT_IDEAS.map((idea) => (
-                <button key={idea} className="chip" onClick={() => void addHabit(idea)}>
-                  <Icon name="plus" size={14} /> {idea}
-                </button>
-              ))}
-            </div>
+            <p className="muted small">{canWrite ? 'Пока привычек нет. Добавьте свою или начните с готовой:' : 'Привычек пока нет.'}</p>
+            {canWrite && (
+              <div className="chips">
+                {HABIT_IDEAS.map((idea) => (
+                  <button key={idea} className="chip" onClick={() => void addHabit(idea)}>
+                    <Icon name="plus" size={14} /> {idea}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {mine.map((h) => {
@@ -144,8 +154,10 @@ export default function HabitsPage() {
                   type="checkbox"
                   className="check"
                   checked={done}
+                  disabled={!canWrite}
                   aria-label={`Сегодня: ${h.name}`}
                   onChange={async () => {
+                    if (!canWrite) return;
                     // The tick shows at once; the saved state replaces it, a failure rolls it back.
                     const marks = done ? h.marks.filter((d) => d !== today) : [...h.marks, today];
                     habits.setData((habits.data ?? []).map((x) => (x.id === h.id ? { ...x, marks } : x)));
@@ -158,29 +170,31 @@ export default function HabitsPage() {
                   }}
                 />
                 <strong className="grow">{h.name}</strong>
-                <button
-                  className="icon-btn small"
-                  aria-label={`Удалить привычку ${h.name}`}
-                  onClick={async () => {
-                    try {
-                      await gateway.deleteHabit(h.id);
-                    } catch (e) {
-                      reportError(e);
-                      return;
-                    }
-                    habits.reload();
-                    toast(`Привычка «${h.name}» удалена`, {
-                      undo: async () => {
-                        // Brought back with its recent marks (the last 30 days that the list shows).
-                        const again = await gateway.addHabit(h.member_id, h.name);
-                        for (const d of h.marks) await gateway.markHabit(again.id, d, true);
-                        habits.reload();
-                      },
-                    });
-                  }}
-                >
-                  <Icon name="trash" size={16} />
-                </button>
+                {canWrite && (
+                  <button
+                    className="icon-btn small"
+                    aria-label={`Удалить привычку ${h.name}`}
+                    onClick={async () => {
+                      try {
+                        await gateway.deleteHabit(h.id);
+                      } catch (e) {
+                        reportError(e);
+                        return;
+                      }
+                      habits.reload();
+                      toast(`Привычка «${h.name}» удалена`, {
+                        undo: async () => {
+                          // Brought back with its recent marks (the last 30 days that the list shows).
+                          const again = await gateway.addHabit(h.member_id, h.name);
+                          for (const d of h.marks) await gateway.markHabit(again.id, d, true);
+                          habits.reload();
+                        },
+                      });
+                    }}
+                  >
+                    <Icon name="trash" size={16} />
+                  </button>
+                )}
               </div>
               <div className="row" style={{ ['--gap' as string]: '4px' }} role="img" aria-label={`За две недели отмечено ${days.filter((d) => h.marks.includes(d)).length} из 14 дней`}>
                 {days.map((d) => (
@@ -190,18 +204,20 @@ export default function HabitsPage() {
             </div>
           );
         })}
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void addHabit(name);
-          }}
-        >
-          <input className="input grow" placeholder="Новая привычка" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} aria-label="Новая привычка" />
-          <button className="btn primary" type="submit" disabled={!name.trim()} aria-label="Добавить привычку">
-            <Icon name="plus" size={18} />
-          </button>
-        </form>
+        {canWrite && (
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void addHabit(name);
+            }}
+          >
+            <input className="input grow" placeholder="Новая привычка" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} aria-label="Новая привычка" />
+            <button className="btn primary" type="submit" disabled={!name.trim()} aria-label="Добавить привычку">
+              <Icon name="plus" size={18} />
+            </button>
+          </form>
+        )}
         <p className="muted tiny">Напоминания не включены по умолчанию и не обязательны для работы.</p>
       </section>
     </div>

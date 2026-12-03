@@ -37,7 +37,7 @@ function piecesText(l: Line, product: Parameters<typeof approxPieces>[0]): strin
 }
 
 export default function ShoppingPage() {
-  const { gateway, household, reportError, toast, bump, refreshHousehold } = useApp();
+  const { gateway, household, canWrite, reportError, toast, bump, refreshHousehold } = useApp();
   const { record, loading: menuLoading } = useCurrentMenu();
   const [view, setView] = useState<ShoppingView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +76,7 @@ export default function ShoppingPage() {
   // Remember the quantities the user has seen, so later menu edits can mark what changed. The marks
   // stay until the user confirms them («Понятно»); without changes the record is kept up to date quietly.
   useEffect(() => {
-    if (!view || !record) return;
+    if (!view || !record || !canWrite) return;
     const key = `${record.id}:${record.revision}`;
     if (seenSent.current === key) return;
     seenSent.current = key;
@@ -102,17 +102,17 @@ export default function ShoppingPage() {
         });
       seenSync.current = sync;
     }
-  }, [view, record, gateway]);
+  }, [view, record, gateway, canWrite]);
 
   const acknowledgeChanges = () => {
-    if (!view) return;
+    if (!view || !canWrite) return;
     const seen: Record<string, number> = {};
     for (const l of view.lines) seen[l.id] = l.to_buy;
     patch({ seen }, (v) => ({ ...v, lines: v.lines.map((l) => ({ ...l, changed: false })) }));
   };
 
   const patch = (p: Partial<ShoppingView['state']>, optimistic?: (v: ShoppingView) => ShoppingView) => {
-    if (!record || !viewRef.current) return;
+    if (!record || !viewRef.current || !canWrite) return;
     userEdited.current = true;
     if (optimistic) {
       const opt = optimistic(viewRef.current);
@@ -136,7 +136,7 @@ export default function ShoppingPage() {
   };
 
   const toggle = (id: string, field: 'purchased' | 'at_home') => {
-    if (!view) return;
+    if (!view || !canWrite) return;
     const current = view.state.marks[id] ?? {};
     const next = { ...current, [field]: !current[field] };
     patch({ marks: { [id]: next } }, (v) => ({
@@ -148,27 +148,27 @@ export default function ShoppingPage() {
 
   const addManual = () => {
     const name = newItem.trim();
-    if (!name || !view) return;
+    if (!name || !view || !canWrite) return;
     const line: ManualLine = { id: `manual:${newId('line')}`, name, qty: null, unit: null, department: 'Другое', price_kop: null };
     setNewItem('');
     patch({ manual_lines: [...view.state.manual_lines, line] });
   };
 
   const saveManual = (line: ManualLine) => {
-    if (!view) return;
+    if (!view || !canWrite) return;
     setEditing(null);
     patch({ manual_lines: view.state.manual_lines.map((l) => (l.id === line.id ? line : l)) });
   };
 
   const removeManual = (id: string) => {
-    if (!view) return;
+    if (!view || !canWrite) return;
     const before = view.state.manual_lines;
     patch({ manual_lines: before.filter((l) => l.id !== id) });
     toast('Строка удалена', { undo: () => patch({ manual_lines: before }) });
   };
 
   const transfer = async (ids: string[]) => {
-    if (!record) return;
+    if (!record || !canWrite) return;
     try {
       const r = await gateway.transferPurchases(record.id, ids);
       toast(r.added.length > 0 ? `В остатки добавлено: ${r.added.length} ${plural(r.added.length, 'продукт', 'продукта', 'продуктов')}` : 'Эти покупки уже перенесены в остатки', { tone: 'success' });
@@ -195,7 +195,7 @@ export default function ShoppingPage() {
     return (
       <>
         <PageHead title="Покупки" />
-        <Empty icon="cart" title="Список появится вместе с меню" action={<Link to="/menu" className="btn primary">Составить меню</Link>}>
+        <Empty icon="cart" title="Список появится вместе с меню" action={<Link to="/menu" className="btn primary">{canWrite ? 'Составить меню' : 'К меню'}</Link>}>
           Список собирается из меню автоматически и учитывает то, что есть дома.
         </Empty>
       </>
@@ -257,6 +257,11 @@ export default function ShoppingPage() {
           </>
         }
       />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: список можно смотреть и выгружать, а отметки покупок и свои строки доступны редактору и владельцу.
+        </Banner>
+      )}
       <div className="progress" role="progressbar" aria-label="Куплено" aria-valuemin={0} aria-valuemax={total} aria-valuenow={total - remaining} aria-valuetext={`Куплено ${total - remaining} из ${total}`}>
         <span style={{ width: `${total ? ((total - remaining) / total) * 100 : 100}%` }} />
       </div>
@@ -271,18 +276,20 @@ export default function ShoppingPage() {
             <h2 className="h3">Сколько это стоит?</h2>
             <p className="muted small">
               {household?.city
-                ? `Для города ${household.city.name} пока нет опубликованных цен. Введите свои цены — итог и бюджет посчитаются по ним.`
-                : 'Укажите город — подставим средние цены Росстата, а для METRO и «Магнита» — цены магазинов. Итог на кассе и проверка бюджета появятся сразу.'}
+                ? `Для города ${household.city.name} пока нет опубликованных цен.`
+                : 'Укажите город в настройках — подставятся средние цены Росстата и цены доступных сетей.'}
             </p>
             {budget.status !== 'none' && <p className="small">Бюджет {rub(budget.limit_kop)} проверим, когда будут цены.</p>}
-            <div className="row wrap" style={{ marginTop: 6 }}>
-              <button className="btn primary small" onClick={() => setPlaceOpen(true)}>
-                <Icon name="location" size={16} /> {household?.city ? 'Сменить город' : 'Выбрать город'}
-              </button>
-              <Link to="/settings/shopping#prices" className="btn ghost small">
-                Ввести свои цены
-              </Link>
-            </div>
+            {canWrite && (
+              <div className="row wrap" style={{ marginTop: 6 }}>
+                <button className="btn primary small" onClick={() => setPlaceOpen(true)}>
+                  <Icon name="location" size={16} /> {household?.city ? 'Сменить город' : 'Выбрать город'}
+                </button>
+                <Link to="/settings/shopping#prices" className="btn ghost small">
+                  Ввести свои цены
+                </Link>
+              </div>
+            )}
           </div>
         </section>
       ) : (
@@ -303,9 +310,11 @@ export default function ShoppingPage() {
           {budget.status === 'none' ? (
             <>
               <div style={{ fontWeight: 700, marginTop: 4 }}>Не задан</div>
-              <Link to="/settings/shopping#budget" className="small">
-                Задать лимит
-              </Link>
+              {canWrite && (
+                <Link to="/settings/shopping#budget" className="small">
+                  Задать лимит
+                </Link>
+              )}
             </>
           ) : (
             <>
@@ -320,7 +329,7 @@ export default function ShoppingPage() {
                 {budget.status === 'exceeded' && budget.diff_kop !== null ? ` · больше на ${rub(Math.abs(budget.diff_kop))}` : ''}
                 {budget.status === 'unconfirmed' && budget.diff_kop !== null && budget.diff_kop >= 0 ? ` · по известным ценам ${rub(view.totals.purchase_kop)}` : ''}
               </div>
-              {budget.status === 'unconfirmed' && <div className="small" style={{ marginTop: 4 }}>Известны не все цены — <Link to="/settings/shopping#prices">добавить цены</Link></div>}
+              {canWrite && budget.status === 'unconfirmed' && <div className="small" style={{ marginTop: 4 }}>Известны не все цены — <Link to="/settings/shopping#prices">добавить цены</Link></div>}
               {budget.status === 'exceeded' && !view.totals.complete && <div className="small" style={{ marginTop: 4 }}>Лимит превышен уже по известным ценам; с остальными сумма будет больше.</div>}
             </>
           )}
@@ -330,9 +339,11 @@ export default function ShoppingPage() {
       {changed > 0 && (
         <Banner icon="info">
           После изменений меню или остатков обновились количества у {changed} {plural(changed, 'позиции', 'позиций', 'позиций')} — они отмечены.{' '}
-          <button className="btn small ghost" onClick={acknowledgeChanges}>
-            Понятно
-          </button>
+          {canWrite && (
+            <button className="btn small ghost" onClick={acknowledgeChanges}>
+              Понятно
+            </button>
+          )}
         </Banner>
       )}
       {view.expired_skipped.length > 0 && (
@@ -340,24 +351,26 @@ export default function ShoppingPage() {
           Некоторые продукты из остатков просрочены к дню готовки и не учтены: {view.expired_skipped.map((e) => view.lines.find((l) => l.product_id === e.product_id)?.name ?? e.product_id).join(', ')}.
         </Banner>
       )}
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          addManual();
-        }}
-      >
-        <input className="input grow" placeholder="Добавить своё: салфетки, хлеб…" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Добавить свою строку" />
-        <button className="btn primary" type="submit" disabled={!newItem.trim()} aria-label="Добавить">
-          <Icon name="plus" size={18} />
-        </button>
-      </form>
+      {canWrite && (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addManual();
+          }}
+        >
+          <input className="input grow" placeholder="Добавить своё: салфетки, хлеб…" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Добавить свою строку" />
+          <button className="btn primary" type="submit" disabled={!newItem.trim()} aria-label="Добавить">
+            <Icon name="plus" size={18} />
+          </button>
+        </form>
+      )}
       <div className="row between wrap">
         <label className="switch" style={{ minHeight: 36 }}>
           <input type="checkbox" role="switch" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
           <span className="small">Скрыть купленное</span>
         </label>
-        {purchasedIds.length > 0 && (
+        {canWrite && purchasedIds.length > 0 && (
           <button className="btn small" onClick={() => void transfer(purchasedIds)} title="Купленные упаковки целиком добавятся в «Остатки»">
             <Icon name="box" size={16} /> Купленное — в остатки ({purchasedIds.length})
           </button>
@@ -375,7 +388,7 @@ export default function ShoppingPage() {
             const done = l.purchased || l.at_home || l.to_buy === 0;
             return (
               <div key={l.id} className={`shop-line ${done ? 'done' : ''}`}>
-                <input className="check" type="checkbox" checked={l.purchased || l.to_buy === 0} disabled={l.to_buy === 0} onChange={() => toggle(l.id, 'purchased')} aria-label={`Куплено: ${l.name}`} />
+                <input className="check" type="checkbox" checked={l.purchased || l.to_buy === 0} disabled={l.to_buy === 0 || !canWrite} onChange={() => toggle(l.id, 'purchased')} aria-label={`Куплено: ${l.name}`} />
                 <button onClick={() => setDetail(l)} style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}>
                   <div className="shop-name" style={{ fontWeight: 650 }}>
                     {l.name} {l.changed && <span className="badge yellow">изменилось</span>}
@@ -405,17 +418,26 @@ export default function ShoppingPage() {
           <div className="shop-group">
             {manualShown.map((l) => (
               <div key={l.id} className={`shop-line ${l.purchased ? 'done' : ''}`}>
-                <input className="check" type="checkbox" checked={l.purchased} onChange={() => toggle(l.id, 'purchased')} aria-label={`Куплено: ${l.name}`} />
-                <button
-                  onClick={() => setEditing(view.state.manual_lines.find((x) => x.id === l.id) ?? null)}
-                  style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}
-                  aria-label={`Изменить: ${l.name}`}
-                >
-                  <div className="shop-name" style={{ fontWeight: 650 }}>
-                    {l.name}
+                <input className="check" type="checkbox" checked={l.purchased} disabled={!canWrite} onChange={() => toggle(l.id, 'purchased')} aria-label={`Куплено: ${l.name}`} />
+                {canWrite ? (
+                  <button
+                    onClick={() => setEditing(view.state.manual_lines.find((x) => x.id === l.id) ?? null)}
+                    style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}
+                    aria-label={`Изменить: ${l.name}`}
+                  >
+                    <div className="shop-name" style={{ fontWeight: 650 }}>
+                      {l.name}
+                    </div>
+                    <div className="muted small">{l.qty !== null ? `${num(l.qty, 2)} ${l.unit ?? ''}`.trim() : 'количество не указано'}</div>
+                  </button>
+                ) : (
+                  <div style={{ minWidth: 0 }}>
+                    <div className="shop-name" style={{ fontWeight: 650 }}>
+                      {l.name}
+                    </div>
+                    <div className="muted small">{l.qty !== null ? `${num(l.qty, 2)} ${l.unit ?? ''}`.trim() : 'количество не указано'}</div>
                   </div>
-                  <div className="muted small">{l.qty !== null ? `${num(l.qty, 2)} ${l.unit ?? ''}`.trim() : 'количество не указано'}</div>
-                </button>
+                )}
                 <span className="num small" style={{ textAlign: 'right', fontWeight: 650 }}>
                   {l.price_kop !== null ? rub(l.price_kop) : !l.at_home && anyPrice ? <span className="faint">нет цены</span> : ''}
                 </span>
@@ -425,7 +447,7 @@ export default function ShoppingPage() {
         </section>
       )}
       </div>
-      {placeOpen && (
+      {canWrite && placeOpen && (
         <Sheet open onClose={() => setPlaceOpen(false)} title="Город и магазин">
           <CityChooser
             cityId={household?.city?.id ?? null}
@@ -453,7 +475,7 @@ export default function ShoppingPage() {
           />
         </Sheet>
       )}
-      {editing && <ManualLineSheet line={editing} onClose={() => setEditing(null)} onSave={saveManual} onRemove={() => { setEditing(null); removeManual(editing.id); }} />}
+      {canWrite && editing && <ManualLineSheet line={editing} onClose={() => setEditing(null)} onSave={saveManual} onRemove={() => { setEditing(null); removeManual(editing.id); }} />}
       <p className="muted tiny">
         «Корзина покупок» — это список внутри Foodo: заказ и доставку мы не оформляем. Выбор магазина не загружает его реальные цены — источник каждой цены указан в строке.
       </p>
@@ -505,14 +527,16 @@ export default function ShoppingPage() {
                 ))}
               </ul>
             </div>
-            <div className="row wrap">
-              <button className="btn" onClick={() => { toggle(detail.id, 'at_home'); setDetail(null); }}>
-                <Icon name="home" size={18} /> {detail.at_home ? 'Нет дома' : 'Есть дома'}
-              </button>
-              <Link className="btn ghost" to={`/settings/shopping?price=${detail.product_id}#prices`}>
-                <Icon name="store" size={18} /> Указать цену
-              </Link>
-            </div>
+            {canWrite && (
+              <div className="row wrap">
+                <button className="btn" onClick={() => { toggle(detail.id, 'at_home'); setDetail(null); }}>
+                  <Icon name="home" size={18} /> {detail.at_home ? 'Нет дома' : 'Есть дома'}
+                </button>
+                <Link className="btn ghost" to={`/settings/shopping?price=${detail.product_id}#prices`}>
+                  <Icon name="store" size={18} /> Указать цену
+                </Link>
+              </div>
+            )}
           </div>
         </Sheet>
       )}

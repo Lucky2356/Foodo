@@ -30,6 +30,7 @@ interface AppState {
   setActiveHousehold: (id: string) => void;
   gateway: Gateway;
   household: HouseholdView | null;
+  canWrite: boolean;
   refreshHousehold: () => Promise<HouseholdView | null>;
   favorites: Set<string>;
   toggleFavorite: (recipeId: string) => Promise<void>;
@@ -244,6 +245,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await clearSession();
   }, [clearSession]);
 
+  const canWrite = !household || household.role !== 'viewer';
+
   const value: AppState = {
     ready,
     bootError,
@@ -256,6 +259,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setActiveHousehold,
     gateway,
     household,
+    canWrite,
     refreshHousehold,
     favorites,
     toggleFavorite,

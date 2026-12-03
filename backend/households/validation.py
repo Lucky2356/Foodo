@@ -136,6 +136,20 @@ def _restrictions(value: Any, field: str) -> JSON:
     return {k: _str_list(value.get(k, []), f"{field}.{k}") for k in ("products", "categories", "allergens")}
 
 
+def _macro_targets(value: Any) -> JSON | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        _fail("macro_targets", "Цели по БЖУ должны быть объектом.")
+    cleaned: dict[str, float | None] = {}
+    for key in ("protein", "fat", "carbs"):
+        raw = value.get(key)
+        cleaned[key] = None if raw is None else _num(raw, f"macro_targets.{key}", 1, 1000)
+    if all(v is None for v in cleaned.values()):
+        return None
+    return cleaned
+
+
 def validate_member(data: Any, partial: bool = False) -> JSON:
     if not isinstance(data, dict):
         _fail("member", "Ожидается объект участника.")
@@ -208,7 +222,7 @@ def validate_member(data: Any, partial: bool = False) -> JSON:
                 _num(t.get("value"), "vitamin_targets_manual.value", 0.001, 100000)
         out["vitamin_targets_manual"] = v
     if "macro_targets" in data:
-        out["macro_targets"] = data["macro_targets"] if isinstance(data["macro_targets"], dict) else None
+        out["macro_targets"] = _macro_targets(data["macro_targets"])
     if "timezone" in data:
         if not isinstance(data["timezone"], str) or data["timezone"] not in _TIMEZONES:
             _fail("timezone", "Неизвестный часовой пояс.")

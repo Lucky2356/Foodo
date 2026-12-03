@@ -93,6 +93,7 @@ export interface NewPrice {
   kind?: 'manual' | 'receipt';
   chain_id?: string | null;
   source?: string;
+  available?: boolean | null;
 }
 
 export interface WaterView {
