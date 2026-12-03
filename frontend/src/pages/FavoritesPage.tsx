@@ -6,16 +6,26 @@ import { Empty, PageHead } from '../ui/kit';
 import { RecipeCard } from './RecipesPage';
 
 export default function FavoritesPage() {
-  const { favorites } = useApp();
+  const { favorites, canWrite } = useApp();
   // Own recipes can be favourites too, so look them up in the catalogue that includes them.
   const { catalog, custom } = useFullCatalog();
   const list = [...favorites].map((id) => catalog.recipes[id]).filter((r): r is NonNullable<typeof r> => Boolean(r));
   return (
     <div className="stack" style={{ ['--gap' as string]: '18px' }}>
-      <PageHead eyebrow="Коллекция" title="Избранное" actions={<Link className="btn ghost" to="/recipes/new"><Icon name="plus" size={18} /> Свой рецепт</Link>} />
+      <PageHead
+        eyebrow="Коллекция"
+        title="Избранное"
+        actions={
+          canWrite ? (
+            <Link className="btn ghost" to="/recipes/new">
+              <Icon name="plus" size={18} /> Свой рецепт
+            </Link>
+          ) : undefined
+        }
+      />
       {list.length === 0 ? (
         <Empty icon="heart" title="Здесь будут любимые блюда" action={<Link className="btn primary" to="/recipes">К рецептам</Link>}>
-          Нажмите на сердечко у рецепта, чтобы сохранить его.
+          {canWrite ? 'Нажмите на сердечко у рецепта, чтобы сохранить его.' : 'Рецептов в избранном пока нет.'}
         </Empty>
       ) : (
         <div className="grid recipe-list">

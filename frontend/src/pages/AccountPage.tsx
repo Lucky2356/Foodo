@@ -137,7 +137,7 @@ function readTransfer(userId: number): string | null {
 }
 
 function GuestTransfer() {
-  const { user, reportError, toast, refreshHousehold, bump, activeHouseholdId: householdId } = useApp();
+  const { user, household, canWrite, reportError, toast, refreshHousehold, bump, activeHouseholdId: householdId } = useApp();
   const [guest, setGuest] = useState<GuestExport | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [resolution, setResolution] = useState<{ members: Record<string, string>; menus: Record<string, string> }>({ members: {}, menus: {} });
@@ -163,6 +163,16 @@ function GuestTransfer() {
     setResolution({ members: {}, menus: {} });
   }, [householdId]);
   if (!guest || !householdId || !user) return null;
+  if (!canWrite && household) {
+    return (
+      <section className="card stack">
+        <h2>Перенести гостевые данные</h2>
+        <p className="muted small">
+          На этом устройстве есть гостевые данные, но в активной семье «{household.name}» у вас доступ «только просмотр». Переключитесь на семью с правами редактора или владельца, чтобы перенести данные.
+        </p>
+      </section>
+    );
+  }
   if (transferredAt && !again) {
     return (
       <section className="card stack">

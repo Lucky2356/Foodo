@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
-import { Empty, ErrorBox, Loading, PageHead, Sheet } from '../ui/kit';
+import { Banner, Empty, ErrorBox, Loading, PageHead, Sheet } from '../ui/kit';
 import { addDaysIso, dayMonth } from '../lib/dates';
 import { plural } from '../lib/format';
 
 export default function MenuHistoryPage() {
-  const { gateway, currentMenuId, setCurrentMenuId, reportError, toast } = useApp();
+  const { gateway, canWrite, currentMenuId, setCurrentMenuId, reportError, toast } = useApp();
   const navigate = useNavigate();
   const { data, loading, error, reload, setData } = useLoad(() => gateway.listMenus(), [gateway]);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -19,6 +19,7 @@ export default function MenuHistoryPage() {
   const rest = menus.filter((m) => !m.is_favorite);
   const titleOf = (m: (typeof menus)[number]) => m.title || `${dayMonth(m.start_date)} — ${dayMonth(addDaysIso(m.start_date, m.days - 1))}`;
   const remove = async (id: string) => {
+    if (!canWrite) return;
     setBusy(true);
     try {
       await gateway.deleteMenu(id);
@@ -48,35 +49,44 @@ export default function MenuHistoryPage() {
           {m.id === currentMenuId ? ' · открыто сейчас' : ''}
         </span>
       </button>
-      <button
-        className={`icon-btn ${m.is_favorite ? 'active' : ''}`}
-        aria-pressed={m.is_favorite}
-        aria-label={m.is_favorite ? 'Убрать из избранных меню' : 'Сохранить в избранные меню'}
-        onClick={async () => {
-          try {
-            await gateway.updateMenuMeta(m.id, { is_favorite: !m.is_favorite });
-            setData(menus.map((x) => (x.id === m.id ? { ...x, is_favorite: !x.is_favorite } : x)));
-          } catch (e) {
-            reportError(e);
-          }
-        }}
-      >
-        <Icon name="star" fill={m.is_favorite ? 'currentColor' : 'none'} />
-      </button>
-      <button
-        className="icon-btn"
-        aria-label={`Удалить меню: ${titleOf(m)}`}
-        onClick={() => setDeleting({ id: m.id, title: titleOf(m) })}
-      >
-        <Icon name="trash" />
-      </button>
+      {canWrite && (
+        <>
+          <button
+            className={`icon-btn ${m.is_favorite ? 'active' : ''}`}
+            aria-pressed={m.is_favorite}
+            aria-label={m.is_favorite ? 'Убрать из избранных меню' : 'Сохранить в избранные меню'}
+            onClick={async () => {
+              try {
+                await gateway.updateMenuMeta(m.id, { is_favorite: !m.is_favorite });
+                setData(menus.map((x) => (x.id === m.id ? { ...x, is_favorite: !x.is_favorite } : x)));
+              } catch (e) {
+                reportError(e);
+              }
+            }}
+          >
+            <Icon name="star" fill={m.is_favorite ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            className="icon-btn"
+            aria-label={`Удалить меню: ${titleOf(m)}`}
+            onClick={() => setDeleting({ id: m.id, title: titleOf(m) })}
+          >
+            <Icon name="trash" />
+          </button>
+        </>
+      )}
     </div>
   );
   return (
     <div className="stack">
       <PageHead eyebrow="Меню" title="История и избранные меню" />
+      {!canWrite && (
+        <Banner icon="info">
+          Доступ «только просмотр»: выбирать избранные меню и удалять историю могут редактор и владелец семьи.
+        </Banner>
+      )}
       {menus.length === 0 ? (
-        <Empty icon="calendar" title="Пока нет сохранённых меню" action={<Link className="btn primary" to="/menu">Составить меню</Link>} />
+        <Empty icon="calendar" title="Пока нет сохранённых меню" action={<Link className="btn primary" to="/menu">{canWrite ? 'Составить меню' : 'К меню'}</Link>} />
       ) : (
         <>
           {favorites.length > 0 && (
@@ -93,7 +103,7 @@ export default function MenuHistoryPage() {
           )}
         </>
       )}
-      {deleting && (
+      {canWrite && deleting && (
         <Sheet
           open
           onClose={() => setDeleting(null)}

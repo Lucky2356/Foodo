@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { DietMode, RepeatMode, SkillLevel } from '../engine';
 import { estimateEnergy } from '../engine';
 import type { Member } from '../engine';
@@ -11,7 +11,7 @@ import type { IconName } from '../ui/icons';
 import { CityChooser } from '../ui/CityChooser';
 import { Illustration } from '../ui/illustrations';
 import type { IllustrationName } from '../ui/illustrations';
-import { Chip, NumberInput, Stepper } from '../ui/kit';
+import { Chip, Empty, NumberInput, Stepper } from '../ui/kit';
 import { budgetError, rangeError } from '../lib/numbers';
 import { plural } from '../lib/format';
 import { ProductPicker } from '../ui/ProductPicker';
@@ -122,7 +122,7 @@ function toggle<T>(list: T[], value: T): T[] {
  * household, so the questionnaire can be taken again from the settings.
  */
 export default function StartPage() {
-  const { gateway, household, catalog, refreshHousehold, setCurrentMenuId, reportError, toast } = useApp();
+  const { gateway, household, canWrite, catalog, refreshHousehold, setCurrentMenuId, reportError, toast } = useApp();
   const navigate = useNavigate();
   // The answers the questionnaire started with: taking it again applies only what was changed.
   const [initial, setInitial] = useState<Answers>(() => defaultAnswers(household));
@@ -229,6 +229,14 @@ export default function StartPage() {
       setBusy(false);
     }
   };
+
+  if (!canWrite) {
+    return (
+      <Empty page icon="shield" title="Доступ «только просмотр»" action={<Link className="btn primary" to="/menu">К меню</Link>}>
+        Изменять семью и составлять новое меню могут редактор и владелец.
+      </Empty>
+    );
+  }
 
   if (busy) {
     return (
