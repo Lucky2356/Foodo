@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { generateMenu } from '../generator';
+import type { Menu } from '../types';
 import { catalog, member, miniCatalog, product, recipe, request, settings } from './helpers';
+
+const recipeOf = (menu: Menu, slot: string) => {
+  const item = menu.meals.find((m) => m.slot === slot)!.items[0]!;
+  return menu.batches.find((b) => b.id === item.batch_id)!.recipe_id;
+};
 
 describe('v0.2.9 engine features: macro targets, slot participants, manual vitamin targets', () => {
   it('steers recipe selection toward member macro_targets only in target portion_mode', () => {
@@ -26,7 +32,7 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
       members: [member({ portion_mode: 'target', kcal_target: 600, macro_targets: { protein: 120, fat: 6, carbs: 15 } })],
       settings: settings({ tolerances: { energy_pct: 10, macro_pct: 5 } }),
     });
-    expect(generateMenu(protReq, cat).menu.meals[0]!.items[0]!.recipe_id).toBe('high_protein');
+    expect(recipeOf(generateMenu(protReq, cat).menu, 'lunch')).toBe('high_protein');
 
     const carbReq = request({
       days: 1,
@@ -34,7 +40,7 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
       members: [member({ portion_mode: 'target', kcal_target: 600, macro_targets: { protein: 21, fat: 6, carbs: 114 } })],
       settings: settings({ tolerances: { energy_pct: 10, macro_pct: 5 } }),
     });
-    expect(generateMenu(carbReq, cat).menu.meals[0]!.items[0]!.recipe_id).toBe('high_carb');
+    expect(recipeOf(generateMenu(carbReq, cat).menu, 'lunch')).toBe('high_carb');
 
     const simpleBase = generateMenu(
       request({ days: 1, slots: ['lunch'], members: [member({ portion_mode: 'simple', macro_targets: null })] }),
@@ -48,10 +54,10 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
       }),
       cat,
     ).menu;
-    expect(simpleWithMacros.meals[0]!.items[0]!.recipe_id).toBe(simpleBase.meals[0]!.items[0]!.recipe_id);
+    expect(recipeOf(simpleWithMacros, 'lunch')).toBe(recipeOf(simpleBase, 'lunch'));
   });
 
-  it('assigns per-slot participants according to settings.slot_members', () => {
+  it('assigns per-slot participants according to request.slot_members', () => {
     const pMain = product({
       id: 'p_main',
       nutrients: { kcal: 150, protein: 12, fat: 5, carbs: 14, fiber: 2, vit_a: 0, vit_c: 0, vit_d: 0, vit_e: 0, vit_b6: 0, vit_b12: 0, folate: 0 },
@@ -68,7 +74,7 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
       days: 1,
       slots: ['breakfast', 'dinner'],
       members,
-      settings: settings({ slot_members: { breakfast: ['m1'], dinner: ['m1', 'm2'] } }),
+      slot_members: { breakfast: ['m1'], dinner: ['m1', 'm2'] },
     });
     const menu = generateMenu(req, cat).menu;
     const breakfast = menu.meals.find((m) => m.slot === 'breakfast')!.items[0]!;
@@ -79,8 +85,8 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
 
   it('uses member.vitamin_targets_manual when vitamins optimization is enabled', () => {
     const base = catalog();
-    const vitCForm = base.reference.nutrients.vit_c!.form;
-    const vitEForm = base.reference.nutrients.vit_e!.form;
+    const vitCForm = base.reference.nutrients.find((n) => n.id === 'vit_c')!.form;
+    const vitEForm = base.reference.nutrients.find((n) => n.id === 'vit_e')!.form;
     const pC = product({
       id: 'p_vit_c',
       nutrients: { kcal: 180, protein: 9, fat: 4, carbs: 27, fiber: 2, vit_a: 0, vit_c: 100, vit_d: 0, vit_e: 0, vit_b6: 0, vit_b12: 0, folate: 0 },
@@ -100,17 +106,17 @@ describe('v0.2.9 engine features: macro targets, slot participants, manual vitam
     const reqC = request({
       days: 1,
       slots: ['lunch'],
-      members: [member({ vitamin_targets_manual: [{ nutrient: 'vit_c', value: 300, unit: 'mg', form: vitCForm }] })],
+      members: [member({ vitamin_targets_manual: [{ nutrient: 'vit_c', value: 300, form: vitCForm }] })],
       settings: settings({ vitamins: { enabled: true, target_set: 'mr-2.3.1.0253-21-adults', demo: false } }),
     });
-    expect(generateMenu(reqC, cat).menu.meals[0]!.items[0]!.recipe_id).toBe('r_vit_c');
+    expect(recipeOf(generateMenu(reqC, cat).menu, 'lunch')).toBe('r_vit_c');
 
     const reqE = request({
       days: 1,
       slots: ['lunch'],
-      members: [member({ vitamin_targets_manual: [{ nutrient: 'vit_e', value: 60, unit: 'mg', form: vitEForm }] })],
+      members: [member({ vitamin_targets_manual: [{ nutrient: 'vit_e', value: 60, form: vitEForm }] })],
       settings: settings({ vitamins: { enabled: true, target_set: 'mr-2.3.1.0253-21-adults', demo: false } }),
     });
-    expect(generateMenu(reqE, cat).menu.meals[0]!.items[0]!.recipe_id).toBe('r_vit_e');
+    expect(recipeOf(generateMenu(reqE, cat).menu, 'lunch')).toBe('r_vit_e');
   });
 });
