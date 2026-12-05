@@ -527,9 +527,13 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(cookDlg.getByText(/^Шаг 1 из \d+/)).toBeVisible();
     await cookDlg.getByRole('button', { name: 'Закрыть режим готовки' }).click();
 
-    // RecipePage scaling reset & copy ingredients + step reset
-    await page.getByRole('button', { name: 'Увеличить: Порции' }).click();
+    // RecipePage scaling reset & copy ingredients
     const resetServingsBtn = page.getByRole('button', { name: 'Сбросить порции' });
+    if ((await resetServingsBtn.count()) > 0) {
+      await resetServingsBtn.click();
+      await expect(resetServingsBtn).toHaveCount(0);
+    }
+    await page.getByRole('button', { name: 'Увеличить: Порции' }).click();
     await expect(resetServingsBtn).toBeVisible();
     await resetServingsBtn.click();
     await expect(resetServingsBtn).toHaveCount(0);
