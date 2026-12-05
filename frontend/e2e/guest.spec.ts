@@ -386,6 +386,72 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Кухня и время' })).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('period nutrition summary, candidate search, shopping presets, pantry locations & backup stats work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // Menu period nutrition + candidate search/sort
+    await page.getByRole('button', { name: /КБЖУ за период/ }).click();
+    await expect(page.locator('.period-bar-row').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Ещё', exact: true }).first().click();
+    const dishDlg = page.getByRole('dialog');
+    await dishDlg.getByRole('button', { name: 'Показать' }).click();
+    await expect(dishDlg.getByLabel('Поиск среди вариантов замены')).toBeVisible();
+    await dishDlg.getByRole('button', { name: 'Быстрее' }).click();
+    await dishDlg.getByLabel('Закрыть').click().catch(() => page.keyboard.press('Escape'));
+    await noHorizontalScroll(page);
+
+    // Shopping quick presets & bulk clear purchased manual lines
+    await page.goto('./#/shopping');
+    await page.locator('summary.shop-presets-summary').click();
+    await page.getByRole('button', { name: 'Быстро добавить: Салфетки' }).click();
+    await expect(page.getByText('Салфетки')).toBeVisible();
+    await page.getByLabel('Куплено: Салфетки').click();
+    await page.getByRole('button', { name: /Убрать купленные свои/ }).click();
+    await expect(page.getByText('Салфетки')).toHaveCount(0);
+    await noHorizontalScroll(page);
+
+    // Pantry quick shelf-life preset & location filter chips
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    let pantryDlg = page.getByRole('dialog');
+    let picker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await picker.click();
+    await picker.fill('Молоко');
+    await pantryDlg.getByRole('option', { name: /Молоко/ }).first().click();
+    await pantryDlg.getByLabel('Количество').fill('500');
+    await pantryDlg.getByRole('button', { name: '+неделя' }).click();
+    await expect(pantryDlg.getByLabel('Годен до (необязательно)')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    pantryDlg = page.getByRole('dialog');
+    picker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await pantryDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await pantryDlg.getByLabel('Количество').fill('1000');
+    await pantryDlg.getByRole('button', { name: 'Кладовая', exact: true }).click();
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    await page.getByRole('group', { name: 'Место хранения' }).getByRole('button', { name: /^Кладовая/ }).click();
+    await expect(page.locator('.pantry-line')).toHaveCount(1);
+    await noHorizontalScroll(page);
+
+    // Account backup stats & About jump nav
+    await page.goto('./#/account');
+    const stats = page.getByLabel('Сохранено локально');
+    await expect(stats).toContainText('Участников: 1');
+    await expect(stats).toContainText('Меню: 1');
+    await expect(stats).toContainText('Остатки: 2');
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/about');
+    await page.getByRole('navigation', { name: 'Быстрый переход к разделам' }).getByRole('button', { name: 'Обработка данных' }).click();
+    await expect(page).toHaveURL(/#\/about$/);
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
