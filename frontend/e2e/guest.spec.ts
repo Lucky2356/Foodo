@@ -688,6 +688,102 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.locator('.card-link').first()).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('mega ux polish: water +150ml, home habit badge, menu BJU share/monday/search clear, history badge, shopping copy remaining & qty presets, cook step pills, editor mass/time & start budget presets work at 360 px', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // 1. Habits + Home water +150 ml & habit badge
+    await page.goto('./#/habits');
+    await page.getByLabel('Новая привычка').fill('Утренняя зарядка');
+    await page.getByRole('button', { name: 'Добавить привычку' }).click();
+
+    await page.goto('./#/');
+    await page.getByRole('button', { name: 'Добавить 150 мл воды' }).click();
+    await expect(page.getByText(/осталось 1[\s\u00a0]850 мл/)).toBeVisible();
+    await expect(page.getByText('0/1', { exact: true })).toBeVisible();
+    await page.getByLabel('Утренняя зарядка').click();
+    await expect(page.getByText('1/1', { exact: true })).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 2. Menu BJU share, NewMenu Monday preset, DishSheet search clear & WeekView cooked check
+    await page.goto('./#/menu');
+    await expect(page.getByText(/^Баланс ккал Б\/Ж\/У: \d+% \/ \d+% \/ \d+%$/).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Новое меню' }).click();
+    const newDlg = page.getByRole('dialog');
+    const mondayBtn = newDlg.getByRole('group', { name: 'Быстрый выбор даты начала' }).getByRole('button', { name: /^С понедельника \(/ });
+    await mondayBtn.click();
+    await expect(mondayBtn).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Ещё', exact: true }).first().click();
+    const dishDlg = page.getByRole('dialog');
+    await dishDlg.getByRole('button', { name: 'Показать' }).click();
+    const replaceInput = dishDlg.getByLabel('Поиск среди вариантов замены');
+    await replaceInput.fill('суп');
+    await dishDlg.getByRole('button', { name: 'Очистить поиск замены' }).click();
+    await expect(replaceInput).toHaveValue('');
+    await dishDlg.getByRole('button', { name: 'Приготовлено — списать продукты' }).click();
+
+    await page.getByRole('button', { name: 'Неделя', exact: true }).click();
+    await expect(page.locator('.week-dish.done .cook-check').first()).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 3. MenuHistoryPage current menu badge
+    await page.goto('./#/menu/history');
+    await expect(page.getByText('Сохранённых меню: 1')).toBeVisible();
+    await expect(page.getByText('Открыто', { exact: true })).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 4. Shopping copy remaining & ManualLineSheet quantity presets
+    await page.goto('./#/shopping');
+    await page.getByLabel('Добавить свою строку').fill('Салфетки');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await page.locator('.shop-line input[type="checkbox"]:not(:disabled)').first().click();
+    const copyRemBtn = page.getByRole('button', { name: 'Скопировать остаток списка' });
+    await expect(copyRemBtn).toBeVisible();
+    await copyRemBtn.click();
+    await expect(page.getByText('Остаток списка скопирован')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Изменить: Салфетки' }).click();
+    const manualDlg = page.getByRole('dialog');
+    await manualDlg.getByRole('group', { name: 'Быстрый выбор количества' }).getByRole('button', { name: '2 шт.' }).click();
+    await manualDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.locator('.shop-columns').getByText('2 шт.')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 5. RecipePage BJU share & CookMode step pills
+    await page.goto('./#/recipes/borshch-s-govyadinoy');
+    await expect(page.getByText(/^Баланс ккал Б\/Ж\/У: \d+% \/ \d+% \/ \d+%$/).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Режим готовки' }).click();
+    const cookDlg = page.getByRole('dialog');
+    await cookDlg.getByRole('group', { name: 'Переход к шагу' }).getByRole('button', { name: 'Шаг 3' }).click();
+    await expect(cookDlg.getByText(/^Шаг 3 из \d+/)).toBeVisible();
+    await cookDlg.getByRole('button', { name: 'Закрыть режим готовки' }).click();
+
+    // 6. RecipeEditorPage ingredient mass substitute & time preset
+    await page.goto('./#/recipes/new');
+    const picker = page.getByRole('combobox', { name: 'Добавить ингредиент' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await page.getByRole('option', { name: /Картофель/ }).first().click();
+    await page.locator('input[aria-label^="Количество:"]').first().fill('500');
+    await page.getByRole('button', { name: 'Подставить 500 г' }).click();
+    await expect(page.getByLabel(/Выход готового блюда, г/)).toHaveValue('500');
+    const timePreset = page.getByRole('group', { name: 'Быстрый выбор общего времени' }).getByRole('button', { name: '30 мин' });
+    await timePreset.click();
+    await expect(timePreset).toHaveAttribute('aria-pressed', 'true');
+    await noHorizontalScroll(page);
+
+    // 7. StartPage budget quick presets
+    await page.goto('./#/start?step=7');
+    const budgetChip = page.getByRole('group', { name: 'Быстрый выбор бюджета' }).getByRole('button', { name: /^5[\s\u00a0]000 ₽$/ });
+    await budgetChip.click();
+    await expect(budgetChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Бюджет на покупки за период, ₽ (необязательно)')).toHaveValue('5000');
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
