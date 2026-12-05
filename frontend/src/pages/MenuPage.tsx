@@ -61,7 +61,8 @@ export default function MenuPage() {
   const navigate = useNavigate();
   const { record, setRecord, loading, error, reload } = useCurrentMenu(menuId);
   const wide = useIsWide();
-  const [view, setView] = useState<'day' | 'week'>('day');
+  const [view, setView] = useState<'day' | 'week'>(() => (window.matchMedia('(min-width: 960px)').matches ? 'week' : 'day'));
+  const manualView = useRef(false);
   const [who, setWho] = useState<string>('all');
   const [date, setDate] = useState<string | null>(null);
   const [report, setReport] = useState<MemberReport[] | null>(null);
@@ -77,7 +78,9 @@ export default function MenuPage() {
   const tz = household?.city?.timezone ?? deviceTimeZone();
   const today = localDate(tz);
 
-  useEffect(() => setView(wide ? 'week' : 'day'), [wide]);
+  useEffect(() => {
+    if (!manualView.current) setView(wide ? 'week' : 'day');
+  }, [wide]);
   useEffect(() => {
     if (!record) return;
     const dates = record.menu.meals.map((m) => m.date);
@@ -256,7 +259,15 @@ export default function MenuPage() {
         {members.length > 1 && (
           <Segmented label="Чьё меню показать" value={who} onChange={setWho} options={[{ value: 'all', label: 'Все' }, ...members.map((m) => ({ value: m.id, label: m.name }))]} />
         )}
-        <Segmented label="Вид" value={view} onChange={(v) => setView(v)} options={[{ value: 'day', label: 'День' }, { value: 'week', label: 'Неделя' }]} />
+        <Segmented
+          label="Вид"
+          value={view}
+          onChange={(v) => {
+            manualView.current = true;
+            setView(v);
+          }}
+          options={[{ value: 'day', label: 'День' }, { value: 'week', label: 'Неделя' }]}
+        />
       </div>
       {view === 'day' ? (
         <>
@@ -319,11 +330,13 @@ export default function MenuPage() {
         <WeekView
           key={record.id}
           record={record}
+          report={report}
           members={members}
           who={viewer}
           today={today}
           onOpen={(ref, d, slot) => setDish({ itemId: ref.item.id, date: d, slot })}
           onDay={(d) => {
+            manualView.current = true;
             setDate(d);
             setView('day');
           }}
@@ -483,12 +496,12 @@ function DayNutrition({ report, members, who, date, macroTolerancePct }: { repor
           if (!d) return null;
           const member = members.find((m) => m.id === r.member_id);
           const mt = member?.portion_mode === 'target' ? member.macro_targets : null;
-          const macroParts = mt
+          const macroBars = mt
             ? ([
-                mt.protein ? `Б ${num(d.totals.protein.value)} / ${num(mt.protein)} г` : null,
-                mt.fat ? `Ж ${num(d.totals.fat.value)} / ${num(mt.fat)} г` : null,
-                mt.carbs ? `У ${num(d.totals.carbs.value)} / ${num(mt.carbs)} г` : null,
-              ].filter(Boolean) as string[])
+                mt.protein ? { label: 'Белки', actual: d.totals.protein.value, target: mt.protein, unit: 'г' } : null,
+                mt.fat ? { label: 'Жиры', actual: d.totals.fat.value, target: mt.fat, unit: 'г' } : null,
+                mt.carbs ? { label: 'Углеводы', actual: d.totals.carbs.value, target: mt.carbs, unit: 'г' } : null,
+              ].filter(Boolean) as { label: string; actual: number; target: number; unit: string }[])
             : [];
           const incomplete = !d.totals.kcal.complete || !d.totals.protein.complete;
           return (
@@ -512,16 +525,54 @@ function DayNutrition({ report, members, who, date, macroTolerancePct }: { repor
                   <small>углев., г</small>
                 </div>
               </div>
-              {d.energy_target && d.energy_deviation_pct !== null && (
-                <p className={`small ${d.energy_status === 'ok' ? '' : 'muted'}`}>
-                  Цель {num(d.energy_target)} ккал:{' '}
-                  {d.energy_status === 'ok' ? 'в пределах допуска' : `${d.energy_deviation_pct > 0 ? 'больше' : 'меньше'} на ${num(Math.abs(d.energy_deviation_pct))}%`}
-                </p>
-              )}
-              {macroParts.length > 0 && (
-                <p className="small muted">
-                  Цели БЖУ (допуск {num(macroTolerancePct)}%): {macroParts.join(' · ')}
-                </p>
+              {(d.energy_target || macroBars.length > 0) && (
+                <div className="macro-meters">
+                  {d.energy_target && (
+                    <div className="macro-meter-row">
+                      <div className="row between tiny">
+                        <span>
+                          Цель ккал
+                          {d.energy_deviation_pct !== null
+                            ? d.energy_status === 'ok'
+                              ? ' · в допуске'
+                              : ` · ${d.energy_deviation_pct > 0 ? 'больше' : 'меньше'} на ${num(Math.abs(d.energy_deviation_pct))}%`
+                            : ''}
+                        </span>
+                        <span className="num">
+                          {num(d.totals.kcal.value)} / {num(d.energy_target)} ккал
+                        </span>
+                      </div>
+                      <progress
+                        className="macro-bar"
+                        data-tone={d.energy_status === 'ok' ? 'ok' : 'warn'}
+                        max={d.energy_target}
+                        value={Math.min(d.energy_target, Math.max(0, d.totals.kcal.value))}
+                        aria-label={`Калории за день: ${num(d.totals.kcal.value)} из ${num(d.energy_target)} ккал`}
+                      />
+                    </div>
+                  )}
+                  {macroBars.map((b) => {
+                    const within = Math.abs(b.actual - b.target) / b.target <= macroTolerancePct / 100;
+                    return (
+                      <div key={b.label} className="macro-meter-row">
+                        <div className="row between tiny">
+                          <span>{b.label}</span>
+                          <span className="num">
+                            {num(b.actual)} / {num(b.target)} {b.unit}
+                          </span>
+                        </div>
+                        <progress
+                          className="macro-bar"
+                          data-tone={within ? 'ok' : 'warn'}
+                          max={b.target}
+                          value={Math.min(b.target, Math.max(0, b.actual))}
+                          aria-label={`${b.label}: ${num(b.actual)} из ${num(b.target)} ${b.unit}`}
+                        />
+                      </div>
+                    );
+                  })}
+                  {macroBars.length > 0 && <span className="muted tiny">Допуск отклонения по БЖУ: ±{num(macroTolerancePct)}%</span>}
+                </div>
               )}
               {incomplete && <p className="muted tiny">Для части продуктов нет данных — значения могут быть занижены.</p>}
             </div>
@@ -581,6 +632,7 @@ function VitaminPanel({ report, members, who, enabled, targetSet }: { report: Me
 
 function WeekView({
   record,
+  report,
   members,
   who,
   today,
@@ -588,6 +640,7 @@ function WeekView({
   onDay,
 }: {
   record: MenuRecord;
+  report: MemberReport[] | null;
   members: Member[];
   who: string;
   today: string;
@@ -598,6 +651,7 @@ function WeekView({
   const dates = [...new Set(menu.meals.map((m) => m.date))];
   const [page, setPage] = useState(0);
   const pageDates = dates.slice(page * 7, page * 7 + 7);
+  const memberReport = who !== 'all' ? report?.find((r) => r.member_id === who) : undefined;
   return (
     <section className="stack">
       {dates.length > 7 && (
@@ -615,47 +669,51 @@ function WeekView({
       )}
       {/* Each day is its own labelled section: the grid is a visual layout, not a data table. */}
       <div className="week-table" style={{ ['--rows' as string]: String(menu.slots.length + 1) }}>
-        {pageDates.map((d) => (
-          <section key={d} className="week-col" aria-labelledby={`week-${d}`}>
-            <div className="row between">
-              <h3 id={`week-${d}`} className="week-day">
-                {d === today ? 'Сегодня' : `${weekdayShort(d)}, ${Number(d.slice(8))}`}
-              </h3>
-            </div>
-            {menu.slots.map((slot) => {
-              const refs = dishRefs(menu, record.cooked_batches, d, slot).filter((r) => who === 'all' || r.item.portions[who] !== undefined);
-              const notes = unfilledNotes(menu, d, slot, who);
-              return (
-                <div key={slot} className="week-cell">
-                  <div className="meal-slot tiny" style={{ marginBottom: 4 }}>
-                    {SLOT_NAMES[slot]}
-                  </div>
-                  {refs.map((ref) => (
-                    <button key={ref.item.id} className="week-dish" onClick={() => onOpen(ref, d, slot)}>
-                      {ref.recipe && (
-                        <span className="week-thumb" aria-hidden="true">
-                          <RecipeCover recipe={ref.recipe} />
+        {pageDates.map((d) => {
+          const dayKcal = memberReport?.days.find((x) => x.date === d)?.totals.kcal.value ?? null;
+          return (
+            <section key={d} className="week-col" aria-labelledby={`week-${d}`}>
+              <div className="row between">
+                <h3 id={`week-${d}`} className="week-day">
+                  {d === today ? 'Сегодня' : `${weekdayShort(d)}, ${Number(d.slice(8))}`}
+                </h3>
+                {dayKcal !== null && <span className="muted tiny num">{kcal(dayKcal)}</span>}
+              </div>
+              {menu.slots.map((slot) => {
+                const refs = dishRefs(menu, record.cooked_batches, d, slot).filter((r) => who === 'all' || r.item.portions[who] !== undefined);
+                const notes = unfilledNotes(menu, d, slot, who);
+                return (
+                  <div key={slot} className="week-cell">
+                    <div className="meal-slot tiny" style={{ marginBottom: 4 }}>
+                      {SLOT_NAMES[slot]}
+                    </div>
+                    {refs.map((ref) => (
+                      <button key={ref.item.id} className="week-dish" onClick={() => onOpen(ref, d, slot)}>
+                        {ref.recipe && (
+                          <span className="week-thumb" aria-hidden="true">
+                            <RecipeCover recipe={ref.recipe} />
+                          </span>
+                        )}
+                        {ref.recipe?.name}
+                        {ref.item.pinned && <Icon name="pin" size={13} className="pin-icon" />}
+                        {members.length > 1 && Object.keys(ref.item.portions).length < members.length && (
+                          <span className="muted tiny"> · {Object.keys(ref.item.portions).map((id) => members.find((m) => m.id === id)?.name).join(', ')}</span>
+                        )}
+                      </button>
+                    ))}
+                    {notes.length > 0 && (
+                      <button className="week-dish" onClick={() => onDay(d)} title={notes.map((n) => n.message).join(' ')}>
+                        <span className="tiny" style={{ color: 'var(--accent)' }}>
+                          нет блюда — почему?
                         </span>
-                      )}
-                      {ref.recipe?.name}
-                      {ref.item.pinned && ' 📌'}
-                      {members.length > 1 && Object.keys(ref.item.portions).length < members.length && (
-                        <span className="muted tiny"> · {Object.keys(ref.item.portions).map((id) => members.find((m) => m.id === id)?.name).join(', ')}</span>
-                      )}
-                    </button>
-                  ))}
-                  {notes.length > 0 && (
-                    <button className="week-dish" onClick={() => onDay(d)} title={notes.map((n) => n.message).join(' ')}>
-                      <span className="tiny" style={{ color: 'var(--accent)' }}>
-                        нет блюда — почему?
-                      </span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </section>
-        ))}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
       </div>
     </section>
   );
@@ -690,6 +748,13 @@ function DishSheet({
   const [moveOpen, setMoveOpen] = useState(false);
   const menu = record.menu;
   const recipe = ref.recipe;
+  const dates = [...new Set(menu.meals.map((m) => m.date))];
+  const [moveWeek, setMoveWeek] = useState(() => Math.max(0, Math.floor(Math.max(0, dates.indexOf(dish.date)) / 7)));
+  const weekCount = Math.ceil(dates.length / 7);
+  const visibleMoveDates = dates.length > 7 ? dates.slice(moveWeek * 7, moveWeek * 7 + 7) : dates;
+  const tomorrow = addDaysIso(dish.date, 1);
+  const hasTomorrow = dates.includes(tomorrow);
+
   const loadCandidates = async () => {
     try {
       setCandidates(await gateway.candidates(record.id, ref.item.id));
@@ -699,7 +764,12 @@ function DishSheet({
   };
   const eaters = Object.keys(ref.item.portions);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? 'удалённый участник';
-  const dates = [...new Set(menu.meals.map((m) => m.date))];
+  const moveTo = (d: string, s: string) =>
+    void runOp(
+      { op: 'move', from: { date: dish.date, slot: dish.slot }, to: { date: d, slot: s } },
+      { message: 'Приёмы пищи поменялись местами', undo: { op: 'move', from: { date: d, slot: s }, to: { date: dish.date, slot: dish.slot } } },
+    );
+
   return (
     <Sheet open onClose={onClose} title={recipe?.name ?? 'Блюдо'}>
       <div className="stack">
@@ -771,10 +841,26 @@ function DishSheet({
         </div>
         {canWrite && moveOpen && (
           <div className="card soft stack fade-in">
-            <span className="label">Поменять местами с приёмом пищи</span>
+            <div className="row between wrap">
+              <span className="label">Поменять местами с приёмом пищи</span>
+              {hasTomorrow && (
+                <button type="button" className="btn small" disabled={busy} onClick={() => moveTo(tomorrow, dish.slot)}>
+                  На завтра ({dayMonth(tomorrow)})
+                </button>
+              )}
+            </div>
+            {weekCount > 1 && (
+              <div className="chips" role="group" aria-label="Неделя">
+                {Array.from({ length: weekCount }, (_, i) => (
+                  <button key={i} type="button" className="chip" aria-pressed={moveWeek === i} onClick={() => setMoveWeek(i)}>
+                    Неделя {i + 1}
+                  </button>
+                ))}
+              </div>
+            )}
             {/* One row per day: a flat list of 4 × 7 chips was hard to scan. */}
             <div className="move-days">
-              {dates.map((d) => (
+              {visibleMoveDates.map((d) => (
                 <div key={d} className="move-day" role="group" aria-label={`${weekdayLong(d)}, ${dayMonth(d)}`}>
                   <span className="move-day-name">
                     {weekdayShort(d)} <b>{Number(d.slice(8))}</b>
@@ -791,7 +877,7 @@ function DishSheet({
                           className="chip"
                           disabled={busy}
                           aria-label={`${`${weekdayLong(d)}, ${dayMonth(d)}`}, ${SLOT_NAMES[s]?.toLowerCase()}`}
-                          onClick={() => void runOp({ op: 'move', from: { date: dish.date, slot: dish.slot }, to: { date: d, slot: s } }, { message: 'Приёмы пищи поменялись местами', undo: { op: 'move', from: { date: d, slot: s }, to: { date: dish.date, slot: dish.slot } } })}
+                          onClick={() => moveTo(d, s)}
                         >
                           {SLOT_NAMES[s]}
                         </button>
@@ -947,6 +1033,8 @@ function AddDishSheet({ target, menu, busy, onClose, onAdd }: { target: { date: 
   const { household } = useApp();
   const { catalog } = useFullCatalog();
   const [query, setQuery] = useState('');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'liked' | 'fast'>('all');
+  const [showAll, setShowAll] = useState(false);
   const settings = menu.settings;
   const used = useMemo(() => new Set(menu.batches.map((b) => b.recipe_id)), [menu]);
   const weekend = [0, 6].includes(new Date(`${target.date}T00:00:00Z`).getUTCDay());
@@ -974,11 +1062,29 @@ function AddDishSheet({ target, menu, busy, onClose, onAdd }: { target: { date: 
       .sort((a, b) => a.rank - b.rank || a.r.name.localeCompare(b.r.name, 'ru'));
   }, [catalog, target, household, settings, used, limit]);
   const tokens = searchTokens(query);
-  const shown = fitting.filter((x) => matchesSearch(x.r.name, tokens)).slice(0, 30);
+  const matched = fitting.filter((x) => {
+    if (quickFilter === 'liked' && !x.liked) return false;
+    if (quickFilter === 'fast' && x.s.totalMin > 30) return false;
+    return matchesSearch(x.r.name, tokens);
+  });
+  const shown = showAll ? matched : matched.slice(0, 30);
   return (
     <Sheet open onClose={onClose} title={`${SLOT_NAMES[target.slot]}, ${lowerFirst(humanDate(target.date))}`}>
       <div className="stack">
-        <input className="input" type="search" placeholder="Блюдо или продукт" aria-label="Поиск блюда" value={query} onChange={(e) => setQuery(e.target.value)} data-autofocus />
+        <input className="input" type="search" placeholder="Блюдо или продукт" aria-label="Поиск блюда" value={query} onChange={(e) => { setQuery(e.target.value); setShowAll(false); }} data-autofocus />
+        {fitting.length > 0 && (
+          <div className="chips" role="group" aria-label="Быстрый фильтр">
+            <button type="button" className="chip" aria-pressed={quickFilter === 'all'} onClick={() => { setQuickFilter('all'); setShowAll(false); }}>
+              Все
+            </button>
+            <button type="button" className="chip" aria-pressed={quickFilter === 'liked'} onClick={() => { setQuickFilter('liked'); setShowAll(false); }}>
+              Любимые
+            </button>
+            <button type="button" className="chip" aria-pressed={quickFilter === 'fast'} onClick={() => { setQuickFilter('fast'); setShowAll(false); }}>
+              До 30 мин
+            </button>
+          </div>
+        )}
         <p className="muted small">
           {fitting.length > 0
             ? `Подходят ${fitting.length} ${plural(fitting.length, 'рецепт', 'рецепта', 'рецептов')}: с учётом запретов, техники и уровня готовки.`
@@ -1009,7 +1115,12 @@ function AddDishSheet({ target, menu, busy, onClose, onAdd }: { target: { date: 
             </button>
           );
         })}
-        {query && fitting.length > 0 && shown.length === 0 && <p className="muted small">Ничего не нашлось — попробуйте другое слово.</p>}
+        {matched.length > shown.length && (
+          <button type="button" className="btn ghost small" onClick={() => setShowAll(true)}>
+            Показать ещё ({matched.length - shown.length})
+          </button>
+        )}
+        {(query || quickFilter !== 'all') && fitting.length > 0 && shown.length === 0 && <p className="muted small">Ничего не нашлось — попробуйте другое слово или фильтр.</p>}
       </div>
     </Sheet>
   );
