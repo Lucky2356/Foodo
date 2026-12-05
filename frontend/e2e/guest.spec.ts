@@ -301,6 +301,42 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByText(/добавлено в меню/)).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('mobile topbar links, custom water log & interactive 14-day habits work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    const topbar = page.locator('header.topbar');
+    await topbar.getByRole('link', { name: 'Готовка', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Готовка' })).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await topbar.getByRole('link', { name: 'Остатки дома', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Дома' })).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await topbar.getByRole('link', { name: 'Вода и привычки', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Вода и привычки' })).toBeVisible();
+
+    await page.getByRole('button', { name: '+250 мл' }).click();
+    await page.getByLabel('Свой объём воды в миллилитрах').fill('400');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(page.locator('.ring')).toContainText('0,65 л');
+
+    await page.getByText('Записи за сегодня (2)').click();
+    await page.locator('.water-entry', { hasText: '400 мл' }).getByRole('button', { name: /^Удалить/ }).click();
+    await expect(page.locator('.ring')).toContainText('0,25 л');
+
+    await page.getByLabel('Новая привычка').fill('Стакан воды утром');
+    await page.getByRole('button', { name: 'Добавить привычку' }).click();
+    const dayButtons = page.locator('.habit-days .habit-day');
+    await expect(dayButtons).toHaveCount(14);
+    await dayButtons.nth(12).click();
+    await dayButtons.nth(13).click();
+    await expect(dayButtons.nth(12)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('Подряд: 2 дня')).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
