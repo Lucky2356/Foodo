@@ -113,7 +113,7 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.locator('details.cook-day').first()).toBeVisible();
     await noHorizontalScroll(page);
     // Deep link to CookMode with preselected batch portions & interactive ingredients + timer.
-    await first.getByRole('link', { name: 'Готовить' }).click();
+    await first.getByRole('link', { name: 'Готовить', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/^Шаг 1 из \d+/)).toBeInViewport();
