@@ -97,8 +97,8 @@ test.describe('guest mode (static site, no server)', () => {
     });
   });
 
-  test('cooking: today first with portions and meals; «Приготовлено» marks the dish (cooking)', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('cooking: today first with portions and meals; «Приготовлено» marks the dish; «Готовить» opens CookMode with ingredients & timer', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
     await onboard(page);
     await page.goto('./#/cooking');
     await expect(page.getByRole('heading', { level: 1, name: 'Готовка' })).toBeVisible();
@@ -111,6 +111,18 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(first.getByRole('button', { name: 'Приготовлено' })).toHaveCount(0);
     // Later days are folded into one line each.
     await expect(page.locator('details.cook-day').first()).toBeVisible();
+    await noHorizontalScroll(page);
+    // Deep link to CookMode with preselected batch portions & interactive ingredients + timer.
+    await first.getByRole('link', { name: 'Готовить', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/^Шаг 1 из \d+/)).toBeInViewport();
+    await dialog.getByRole('button', { name: /^Ингредиенты/ }).click();
+    const ingCheck = dialog.locator('.cook-ingredients input[type="checkbox"]').first();
+    await ingCheck.click();
+    await expect(ingCheck).toBeChecked();
+    await dialog.getByRole('button', { name: '1 мин' }).click();
+    await expect(dialog.locator('.cook-timer-clock')).toBeVisible();
     await noHorizontalScroll(page);
   });
 

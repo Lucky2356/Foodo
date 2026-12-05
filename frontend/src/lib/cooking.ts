@@ -7,6 +7,7 @@ export interface CookTask {
   batchId: string;
   recipeId: string;
   recipe: Recipe | null;
+  methodId: string | null;
   methodName: string | null;
   totalMin: number | null;
   activeMin: number | null;
@@ -53,6 +54,7 @@ export function cookingPlan(menu: Menu, cooked: string[]): CookDay[] {
       batchId: b.id,
       recipeId: b.recipe_id,
       recipe,
+      methodId: method?.id ?? null,
       methodName: method?.name ?? null,
       totalMin: method?.total_min ?? null,
       activeMin: method?.active_min ?? null,
@@ -73,4 +75,35 @@ export function cookingPlan(menu: Menu, cooked: string[]): CookDay[] {
       const known = sorted.every((t) => t.activeMin !== null);
       return { date, tasks: sorted, activeMin: known ? sorted.reduce((s, t) => s + (t.activeMin ?? 0), 0) : null };
     });
+}
+
+const STEP_TIME_RE = /(\d+(?:[.,]\d+)?)\s*(?:[-–—]\s*(\d+(?:[.,]\d+)?)\s*)?(мин(?:ут[уыа]?)?|ч(?:ас(?:а|ов)?)?)(?![а-яёa-z])/gi;
+
+/** Extract positive durations (in whole minutes, 1..240) mentioned in a cooking step. */
+export function extractStepMinutes(step: string): number[] {
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (const m of step.matchAll(STEP_TIME_RE)) {
+    const a = Number((m[1] ?? '').replace(',', '.'));
+    const b = m[2] ? Number(m[2].replace(',', '.')) : null;
+    const val = b !== null && Number.isFinite(b) && b > a ? b : a;
+    if (!Number.isFinite(val) || val <= 0) continue;
+    const isHours = (m[3] ?? '').toLowerCase().startsWith('ч');
+    const mins = Math.round(val * (isHours ? 60 : 1));
+    if (mins >= 1 && mins <= 240 && !seen.has(mins)) {
+      seen.add(mins);
+      out.push(mins);
+    }
+  }
+  return out;
+}
+
+/** Format remaining countdown seconds as MM:SS (or H:MM:SS for >= 1 hour). */
+export function formatCountdown(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
