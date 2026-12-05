@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/app';
 import { downloadJson, exportGuestData, importGuestData, migrateExport } from '../data/backup';
 import type { GuestExport } from '../data/backup';
@@ -6,14 +6,100 @@ import { ApiError } from '../data/api';
 import { NATIVE_BUILD } from '../lib/config';
 import { deviceTimeZone, localDate } from '../lib/dates';
 import { plural } from '../lib/format';
+import { usePwaInstall } from '../lib/pwa';
 import { Icon } from './icons';
 import { Banner, Sheet } from './kit';
 
+const LAST_BACKUP_KEY = 'foodo:last-backup-at';
+
+function readLastBackup(): string | null {
+  try {
+    return localStorage.getItem(LAST_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastBackup(iso: string): void {
+  try {
+    localStorage.setItem(LAST_BACKUP_KEY, iso);
+  } catch {
+    // ignore storage quota/privacy mode failures
+  }
+}
+
+interface DeviceDataStats {
+  members: number;
+  menus: number;
+  pantry: number;
+  recipes: number;
+  favorites: number;
+  prices: number;
+}
+
+/** Optional install card shown on web builds when the browser signals PWA install readiness. */
+export function PwaInstallCard() {
+  const { canInstall, install, dismiss } = usePwaInstall();
+  const { toast } = useApp();
+  if (!canInstall) return null;
+  return (
+    <section className="card row between wrap install-card" style={{ ['--gap' as string]: '12px' }}>
+      <div className="row" style={{ ['--gap' as string]: '12px', minWidth: 0 }}>
+        <span className="settings-icon" aria-hidden="true">
+          <Icon name="download" size={20} />
+        </span>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <strong>Установить Foodo как приложение</strong>
+          <div className="muted small">Откроется в отдельном окне и быстрее запустится с экрана устройства.</div>
+        </div>
+      </div>
+      <div className="row" style={{ ['--gap' as string]: '8px' }}>
+        <button
+          type="button"
+          className="btn primary small"
+          onClick={async () => {
+            const accepted = await install();
+            if (accepted) toast('Foodo установлен на устройство', { tone: 'success' });
+          }}
+        >
+          Установить
+        </button>
+        <button type="button" className="btn ghost small" onClick={dismiss} aria-label="Скрыть предложение установки">
+          Скрыть
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** Backup and restore of the guest's local data: shown in the profile and on the «Данные» page. */
 export function GuestDataCard() {
-  const { catalog, reportError, toast, refreshHousehold, bump, setCurrentMenuId } = useApp();
+  const { catalog, dataVersion, reportError, toast, refreshHousehold, bump, setCurrentMenuId } = useApp();
   const [restoring, setRestoring] = useState<GuestExport | null>(null);
+  const [stats, setStats] = useState<DeviceDataStats | null>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => readLastBackup());
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    exportGuestData()
+      .then((d) => {
+        if (cancelled) return;
+        setStats({
+          members: d.members.length,
+          menus: d.menus.length,
+          pantry: d.pantry.length,
+          recipes: d.custom_recipes.length,
+          favorites: d.favorites.length,
+          prices: d.prices.length,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [dataVersion]);
+
   const restore = async (mode: 'replace' | 'merge') => {
     if (!restoring) return;
     try {
@@ -27,6 +113,7 @@ export function GuestDataCard() {
       reportError(err);
     }
   };
+
   return (
     <section className="card stack">
       <h2>Мои данные на этом устройстве</h2>
@@ -35,12 +122,28 @@ export function GuestDataCard() {
           ? 'Данные хранятся только на этом телефоне и не синхронизируются. Удаление приложения удалит их — сохраняйте резервную копию.'
           : 'Без аккаунта данные хранятся только в этом браузере и не синхронизируются. Очистка данных браузера удалит их — сохраняйте резервную копию.'}
       </Banner>
+      {stats && (
+        <div className="backup-stats" aria-label="Сохранено локально">
+          <span className="badge">Участников: {stats.members}</span>
+          <span className="badge">Меню: {stats.menus}</span>
+          <span className="badge">Остатки: {stats.pantry}</span>
+          {stats.recipes > 0 && <span className="badge">Свои рецепты: {stats.recipes}</span>}
+          {stats.favorites > 0 && <span className="badge">Избранное: {stats.favorites}</span>}
+          {stats.prices > 0 && <span className="badge">Цены: {stats.prices}</span>}
+          <span className={`badge ${lastBackupAt ? 'green' : ''}`}>
+            {lastBackupAt ? `Копия: ${new Date(lastBackupAt).toLocaleDateString('ru-RU')}` : 'Копия ещё не сохранялась'}
+          </span>
+        </div>
+      )}
       <div className="row wrap">
         <button
           className="btn"
           onClick={async () => {
             try {
               await downloadJson(`foodo-backup-${localDate(deviceTimeZone())}.json`, await exportGuestData());
+              const now = new Date().toISOString();
+              writeLastBackup(now);
+              setLastBackupAt(now);
             } catch (e) {
               reportError(e);
             }
