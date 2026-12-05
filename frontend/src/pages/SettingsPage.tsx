@@ -769,6 +769,7 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
   const prefill = new URLSearchParams(location.search).get('price');
   const { data, reload } = useLoad(() => gateway.listPrices(), [gateway, household?.store_chain_id, household?.city?.id]);
   const [open, setOpen] = useState(Boolean(prefill) && canWrite);
+  const [editingPrice, setEditingPrice] = useState<OwnPrice | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [priceQuery, setPriceQuery] = useState('');
   const chainsLoad = useLoad(() => loadChains(), []);
@@ -790,7 +791,13 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
             <button className="btn small ghost" onClick={() => setImportOpen(true)}>
               <Icon name="upload" size={16} /> Импорт CSV/JSON
             </button>
-            <button className="btn small primary" onClick={() => setOpen(true)}>
+            <button
+              className="btn small primary"
+              onClick={() => {
+                setEditingPrice(null);
+                setOpen(true);
+              }}
+            >
               <Icon name="plus" size={16} /> Цена
             </button>
           </div>
@@ -849,20 +856,34 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
                     </td>
                     {canWrite && (
                       <td>
-                        <button
-                          className="icon-btn small"
-                          aria-label={`Удалить цену: ${productName(p.product_id)}`}
-                          onClick={async () => {
-                            try {
-                              await gateway.deletePrice(p.id);
-                              reload();
-                            } catch (e) {
-                              reportError(e);
-                            }
-                          }}
-                        >
-                          <Icon name="trash" size={16} />
-                        </button>
+                        <div className="row" style={{ ['--gap' as string]: '4px', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="icon-btn small"
+                            aria-label={`Изменить цену: ${productName(p.product_id)}`}
+                            onClick={() => {
+                              setEditingPrice(p);
+                              setOpen(true);
+                            }}
+                          >
+                            <Icon name="edit" size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn small"
+                            aria-label={`Удалить цену: ${productName(p.product_id)}`}
+                            onClick={async () => {
+                              try {
+                                await gateway.deletePrice(p.id);
+                                reload();
+                              } catch (e) {
+                                reportError(e);
+                              }
+                            }}
+                          >
+                            <Icon name="trash" size={16} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -904,13 +925,29 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
       )}
       {open && canWrite && (
         <PriceSheet
-          productId={prefill}
+          key={editingPrice?.id ?? prefill ?? 'new'}
+          productId={editingPrice ? editingPrice.product_id : prefill}
+          initialPrice={editingPrice}
           chainName={household?.store_chain_id ? (chainNames.get(household.store_chain_id) ?? null) : null}
-          onClose={() => setOpen(false)}
-          onSaved={(shared) => {
+          onClose={() => {
             setOpen(false);
+            setEditingPrice(null);
+          }}
+          onSaved={(shared) => {
+            const wasEdit = Boolean(editingPrice);
+            setOpen(false);
+            setEditingPrice(null);
             reload();
-            toast(shared ? 'Цена сохранена и анонимно передана в общую статистику' : 'Цена сохранена', { tone: 'success' });
+            toast(
+              wasEdit
+                ? shared
+                  ? 'Цена обновлена и анонимно передана в общую статистику'
+                  : 'Цена обновлена'
+                : shared
+                  ? 'Цена сохранена и анонимно передана в общую статистику'
+                  : 'Цена сохранена',
+              { tone: 'success' },
+            );
           }}
         />
       )}
