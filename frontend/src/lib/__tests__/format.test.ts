@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unitPriceLabel } from '../format';
+import { bmiLabel, readingMinutes, unitPriceLabel } from '../format';
 
 describe('unitPriceLabel', () => {
   it('computes equivalent price per 1 kg, 1 l, or 1 pc', () => {
@@ -17,5 +17,23 @@ describe('unitPriceLabel', () => {
     expect(unitPriceLabel(null, 500, 'g')).toBeNull();
     expect(unitPriceLabel(100, 0, 'g')).toBeNull();
     expect(unitPriceLabel(0, 500, 'g')).toBeNull();
+  });
+});
+
+describe('bmiLabel', () => {
+  it('formats BMI for valid measurements and rejects invalid inputs', () => {
+    expect(bmiLabel(175, 70)).toMatch(/^ИМТ ≈ 22[,.]9$/);
+    expect(bmiLabel(180, 81)).toMatch(/^ИМТ ≈ 25$/);
+    expect(bmiLabel(null, 70)).toBeNull();
+    expect(bmiLabel(175, null)).toBeNull();
+    expect(bmiLabel(10, 70)).toBeNull();
+    expect(bmiLabel(175, 500)).toBeNull();
+  });
+});
+
+describe('readingMinutes', () => {
+  it('estimates at least 1 minute for short copy and scales by word count', () => {
+    expect(readingMinutes('Короткая заметка')).toBe(1);
+    expect(readingMinutes(Array.from({ length: 360 }, () => 'слово').join(' '))).toBe(2);
   });
 });
