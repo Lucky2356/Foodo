@@ -406,10 +406,11 @@ test.describe('guest mode (static site, no server)', () => {
     await page.goto('./#/shopping');
     await page.locator('summary.shop-presets-summary').click();
     await page.getByRole('button', { name: 'Быстро добавить: Салфетки' }).click();
-    await expect(page.getByText('Салфетки')).toBeVisible();
+    await expect(page.locator('.shop-columns').getByText('Салфетки')).toBeVisible();
     await page.getByLabel('Куплено: Салфетки').click();
     await page.getByRole('button', { name: /Убрать купленные свои/ }).click();
-    await expect(page.getByText('Салфетки')).toHaveCount(0);
+    await expect(page.locator('.shop-columns').getByText('Салфетки')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Быстро добавить: Салфетки' })).toBeEnabled();
     await noHorizontalScroll(page);
 
     // Pantry quick shelf-life preset & location filter chips
