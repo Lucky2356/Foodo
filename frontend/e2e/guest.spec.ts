@@ -286,8 +286,9 @@ test.describe('guest mode (static site, no server)', () => {
     await onboard(page);
     await page.goto('./#/recipes');
     await page.getByRole('button', { name: /^Фильтры/ }).click();
-    await page.getByRole('button', { name: 'до 30 мин' }).click();
-    await page.getByRole('button', { name: /^Показать \d+/ }).click();
+    const filterDlg = page.getByRole('dialog');
+    await filterDlg.getByRole('button', { name: 'до 30 мин' }).click();
+    await filterDlg.getByRole('button', { name: /^Показать \d+/ }).click();
     await expect(page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' })).toBeVisible();
