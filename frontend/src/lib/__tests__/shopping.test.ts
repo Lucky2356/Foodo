@@ -3,7 +3,9 @@ import { catalog } from '../../engine/__tests__/helpers';
 import {
   FALLBACK_DEPARTMENT,
   HOUSEHOLD_DEPARTMENT,
+  QUICK_SHOPPING_PRESETS,
   guessDepartment,
+  hasManualItemName,
   normalizeSearch,
   pantryStepAmount,
   quickAdjustPantryQty,
@@ -15,6 +17,12 @@ describe('shopping helpers', () => {
 
   it('normalizes search text case-insensitively and folds ё to е', () => {
     expect(normalizeSearch('  Свёкла красная  ')).toBe('свекла красная');
+  });
+
+  it('checks duplicate manual line names cleanly', () => {
+    expect(hasManualItemName(['Салфетки', 'Чай зелёный'], 'салфетки')).toBe(true);
+    expect(hasManualItemName(['Салфетки'], 'кофе')).toBe(false);
+    expect(QUICK_SHOPPING_PRESETS.length).toBeGreaterThanOrEqual(6);
   });
 
   it('guesses store department from catalog product names and household keywords', () => {

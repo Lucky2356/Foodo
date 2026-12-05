@@ -12,7 +12,7 @@ import { Banner, Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet }
 import { PriceSheet } from '../ui/PriceSheet';
 import { dayMonth } from '../lib/dates';
 import { buyAmount, newId, num, plural, quantity, rub } from '../lib/format';
-import { guessDepartment, normalizeSearch, shoppingDepartments } from '../lib/shopping';
+import { QUICK_SHOPPING_PRESETS, guessDepartment, hasManualItemName, normalizeSearch, shoppingDepartments } from '../lib/shopping';
 import { buildExportModel, shoppingText } from '../export/model';
 
 type Line = ShoppingView['lines'][number];
@@ -161,12 +161,12 @@ export default function ShoppingPage() {
     }));
   };
 
-  const addManual = () => {
-    const name = newItem.trim();
+  const addManualName = (rawName: string, clearInput = false) => {
+    const name = rawName.trim();
     if (!name || !view || !canWrite) return;
     const department = guessDepartment(name, catalog);
     const line: ManualLine = { id: `manual:${newId('line')}`, name, qty: null, unit: null, department, price_kop: null };
-    setNewItem('');
+    if (clearInput) setNewItem('');
     setCollapsed((prev) => {
       if (!prev.has(department)) return prev;
       const next = new Set(prev);
@@ -176,6 +176,8 @@ export default function ShoppingPage() {
     patch({ manual_lines: [...view.state.manual_lines, line] });
     if (department !== 'Другое') toast(`Добавлено в отдел «${department}»`);
   };
+
+  const addManual = () => addManualName(newItem, true);
 
   const saveManual = (line: ManualLine) => {
     if (!view || !canWrite) return;
@@ -188,6 +190,17 @@ export default function ShoppingPage() {
     const before = view.state.manual_lines;
     patch({ manual_lines: before.filter((l) => l.id !== id) });
     toast('Строка удалена', { undo: () => patch({ manual_lines: before }) });
+  };
+
+  const clearPurchasedManual = () => {
+    if (!view || !canWrite) return;
+    const purchasedIdsSet = new Set(view.manual_lines.filter((m) => m.purchased).map((m) => m.id));
+    if (purchasedIdsSet.size === 0) return;
+    const before = view.state.manual_lines;
+    patch({ manual_lines: before.filter((m) => !purchasedIdsSet.has(m.id)) });
+    toast(`Удалено: ${purchasedIdsSet.size} ${plural(purchasedIdsSet.size, 'своя строка', 'свои строки', 'своих строк')}`, {
+      undo: () => patch({ manual_lines: before }),
+    });
   };
 
   const transfer = async (ids: string[]) => {
@@ -261,6 +274,8 @@ export default function ShoppingPage() {
   const total = view.lines.filter((l) => l.to_buy > 0).length + view.manual_lines.length;
   const allItemsCount = view.lines.length + view.manual_lines.length;
   const purchasedIds = view.lines.filter((l) => l.purchased && !l.transferred && l.convertible && l.buy_qty > 0).map((l) => l.id);
+  const purchasedManualCount = view.manual_lines.filter((m) => m.purchased).length;
+  const manualNames = view.state.manual_lines.map((m) => m.name);
   const changed = view.lines.filter((l) => l.changed).length;
   const budget = view.budget;
   const anyPrice = view.lines.some((l) => l.price_kop !== null);
@@ -423,18 +438,40 @@ export default function ShoppingPage() {
         </Banner>
       )}
       {canWrite && (
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            addManual();
-          }}
-        >
-          <input className="input grow" placeholder="Добавить своё: салфетки, хлеб…" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Добавить свою строку" />
-          <button className="btn primary" type="submit" disabled={!newItem.trim()} aria-label="Добавить">
-            <Icon name="plus" size={18} />
-          </button>
-        </form>
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addManual();
+            }}
+          >
+            <input className="input grow" placeholder="Добавить своё: салфетки, хлеб…" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Добавить свою строку" />
+            <button className="btn primary" type="submit" disabled={!newItem.trim()} aria-label="Добавить">
+              <Icon name="plus" size={18} />
+            </button>
+          </form>
+          <details className="shop-presets">
+            <summary className="shop-presets-summary small muted">Быстро добавить частое</summary>
+            <div className="chips" role="group" aria-label="Быстрые покупки" style={{ marginTop: 8 }}>
+              {QUICK_SHOPPING_PRESETS.map((preset) => {
+                const alreadyAdded = hasManualItemName(manualNames, preset);
+                return (
+                  <button
+                    type="button"
+                    key={preset}
+                    className="chip small"
+                    disabled={alreadyAdded}
+                    aria-label={alreadyAdded ? `${preset} — уже в списке` : `Быстро добавить: ${preset}`}
+                    onClick={() => addManualName(preset)}
+                  >
+                    {alreadyAdded ? `✓ ${preset}` : `+ ${preset}`}
+                  </button>
+                );
+              })}
+            </div>
+          </details>
+        </div>
       )}
       {allItemsCount > 0 && (
         <search>
@@ -468,10 +505,19 @@ export default function ShoppingPage() {
             </button>
           )}
         </div>
-        {canWrite && purchasedIds.length > 0 && (
-          <button type="button" className="btn small" onClick={() => void transfer(purchasedIds)} title="Купленные упаковки целиком добавятся в «Остатки»">
-            <Icon name="box" size={16} /> Купленное — в остатки ({purchasedIds.length})
-          </button>
+        {canWrite && (purchasedIds.length > 0 || purchasedManualCount > 0) && (
+          <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+            {purchasedIds.length > 0 && (
+              <button type="button" className="btn small" onClick={() => void transfer(purchasedIds)} title="Купленные упаковки целиком добавятся в «Остатки»">
+                <Icon name="box" size={16} /> Купленное — в остатки ({purchasedIds.length})
+              </button>
+            )}
+            {purchasedManualCount > 0 && (
+              <button type="button" className="btn ghost small" onClick={clearPurchasedManual}>
+                <Icon name="trash" size={16} /> Убрать купленные свои ({purchasedManualCount})
+              </button>
+            )}
+          </div>
         )}
       </div>
       {buckets.length === 0 && (q || hideDone) ? (

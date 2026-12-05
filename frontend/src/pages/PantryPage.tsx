@@ -8,6 +8,7 @@ import { Banner, Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet }
 import { ProductPicker } from '../ui/ProductPicker';
 import { addDaysIso, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { plural, quantity } from '../lib/format';
+import { PANTRY_DATE_PRESETS } from '../lib/menuAnalytics';
 import { normalizeSearch, quickAdjustPantryQty } from '../lib/shopping';
 
 const LOCATIONS = ['Холодильник', 'Морозилка', 'Кладовая', 'Куплено'];
@@ -18,6 +19,7 @@ export default function PantryPage() {
   const [editing, setEditing] = useState<PantryRecord | 'new' | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'expiring'>('all');
+  const [locFilter, setLocFilter] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cleaningExpired, setCleaningExpired] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
@@ -92,17 +94,34 @@ export default function PantryPage() {
     return out;
   }, [items]);
 
+  const locationCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of items) {
+      const key = p.location || 'Без места';
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    const order = (loc: string) => {
+      if (loc === 'Без места') return LOCATIONS.length + 100;
+      const idx = LOCATIONS.indexOf(loc);
+      return idx >= 0 ? idx : LOCATIONS.length;
+    };
+    return [...map.entries()].sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b, 'ru'));
+  }, [items]);
+
+  const activeLocFilter = locFilter && locationCounts.some(([loc]) => loc === locFilter) ? locFilter : null;
+
   const q = normalizeSearch(query);
   const shown = useMemo(() => {
     return items.filter((p) => {
       if (filter === 'expiring' && !(p.expires !== null && p.expires <= soonDeadline)) return false;
+      if (activeLocFilter && (p.location || 'Без места') !== activeLocFilter) return false;
       if (q) {
         const name = catalog.products[p.product_id]?.name ?? p.product_id;
         if (!normalizeSearch(name).includes(q)) return false;
       }
       return true;
     });
-  }, [items, filter, soonDeadline, q, catalog.products]);
+  }, [items, filter, activeLocFilter, soonDeadline, q, catalog.products]);
 
   const groups = useMemo(() => {
     const map = new Map<string, PantryRecord[]>();
@@ -178,6 +197,24 @@ export default function PantryPage() {
               Истекает и просрочено ({expiringOrExpired.length})
             </button>
           </div>
+          {locationCounts.length > 1 && (
+            <div className="chips" role="group" aria-label="Место хранения">
+              <button type="button" className="chip small" aria-pressed={activeLocFilter === null} onClick={() => setLocFilter(null)}>
+                Все места
+              </button>
+              {locationCounts.map(([loc, count]) => (
+                <button
+                  type="button"
+                  key={loc}
+                  className="chip small"
+                  aria-pressed={activeLocFilter === loc}
+                  onClick={() => setLocFilter(activeLocFilter === loc ? null : loc)}
+                >
+                  {loc} ({count})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {items.length === 0 ? (
@@ -191,7 +228,7 @@ export default function PantryPage() {
       ) : groups.length === 0 ? (
         <div className="card soft stack" style={{ alignItems: 'flex-start' }}>
           <p className="small muted" style={{ margin: 0 }}>
-            {q ? `По запросу «${query.trim()}» ничего не найдено.` : 'Нет продуктов с истекающим или истёкшим сроком.'}
+            {q ? `По запросу «${query.trim()}» ничего не найдено.` : 'По выбранным фильтрам продуктов нет.'}
           </p>
           <button
             type="button"
@@ -199,6 +236,7 @@ export default function PantryPage() {
             onClick={() => {
               setQuery('');
               setFilter('all');
+              setLocFilter(null);
             }}
           >
             Показать все остатки
@@ -284,6 +322,7 @@ export default function PantryPage() {
         <PantrySheet
           item={editing === 'new' ? null : editing}
           locations={knownLocations}
+          today={today}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -295,7 +334,7 @@ export default function PantryPage() {
   );
 }
 
-function PantrySheet({ item, locations, onClose, onSaved }: { item: PantryRecord | null; locations: string[]; onClose: () => void; onSaved: () => void }) {
+function PantrySheet({ item, locations, today, onClose, onSaved }: { item: PantryRecord | null; locations: string[]; today: string; onClose: () => void; onSaved: () => void }) {
   const { gateway, catalog, reportError, toast } = useApp();
   const [productId, setProductId] = useState<string | null>(item?.product_id ?? null);
   const product: Product | undefined = productId ? catalog.products[productId] : undefined;
@@ -378,9 +417,32 @@ function PantrySheet({ item, locations, onClose, onSaved }: { item: PantryRecord
             onChange={(e) => setLocation(e.target.value)}
           />
         </div>
-        <Field label="Годен до (необязательно)">
-          <input className="input" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
-        </Field>
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <Field label="Годен до (необязательно)">
+            <input className="input" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+          </Field>
+          <div className="chips" role="group" aria-label="Быстрый выбор срока годности">
+            {PANTRY_DATE_PRESETS.map((p) => {
+              const targetDate = addDaysIso(today, p.days);
+              return (
+                <button
+                  type="button"
+                  key={p.days}
+                  className="chip small"
+                  aria-pressed={expires === targetDate}
+                  onClick={() => setExpires(targetDate)}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+            {expires && (
+              <button type="button" className="chip small" onClick={() => setExpires('')}>
+                Без срока
+              </button>
+            )}
+          </div>
+        </div>
       </form>
     </Sheet>
   );

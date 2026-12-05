@@ -430,3 +430,75 @@ progress.macro-bar::-moz-progress-bar {
   align-self: flex-end;
   background: #ffa42b;
 }
+
+/* ===== Stage F: Period nutrition, backup stats & PWA install ============== */
+
+.period-bars {
+  display: grid;
+  gap: 4px;
+}
+
+.period-bar-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  margin-inline: -8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+
+.period-bar-row:hover {
+  background: var(--surface-2);
+}
+
+.period-bar-day {
+  white-space: nowrap;
+}
+
+.period-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+  display: block;
+}
+
+.period-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.25s var(--ease);
+}
+
+.period-bar-fill[data-tone='ok'] {
+  background: var(--ok);
+}
+
+.period-bar-fill[data-tone='warn'] {
+  background: var(--attention);
+}
+
+.period-bar-val {
+  min-width: 64px;
+  text-align: right;
+}
+
+.backup-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.install-card {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+}

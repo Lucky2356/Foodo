@@ -26,6 +26,17 @@
   -webkit-appearance: none;
 }
 
+.shop-presets-summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+  width: fit-content;
+}
+
+.shop-presets-summary:hover {
+  color: var(--text);
+}
+
 .shop-dept-box {
   margin-top: 16px;
 }

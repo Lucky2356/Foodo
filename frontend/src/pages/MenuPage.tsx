@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons';
 import { Banner, Empty, ErrorBox, Loading, PageHead, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
 import { addDaysIso, dateRange, dayMonth, deviceTimeZone, humanDate, localDate, weekdayLong, weekdayShort } from '../lib/dates';
 import { kcal, lowerFirst, minutes, num, plural, portionLabel } from '../lib/format';
+import { formatMenuShareText, summarizePeriodReport } from '../lib/menuAnalytics';
 import { matchesSearch, searchTokens, SLOT_NAMES, summarize } from '../lib/recipes';
 import { useFullCatalog } from '../state/catalog';
 
@@ -75,6 +76,7 @@ export default function MenuPage() {
   }, [searchParams, setSearchParams]);
   const [adding, setAdding] = useState<{ date: string; slot: string; memberIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const tz = household?.city?.timezone ?? deviceTimeZone();
   const today = localDate(tz);
 
@@ -144,6 +146,24 @@ export default function MenuPage() {
         tone: 'success',
         undo: undoAction(next, { op: 'replace', item_id: ref.item.id, recipe_id: ref.recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId }),
       });
+    }
+  };
+
+  const shareMenu = async () => {
+    if (!record) return;
+    setSharing(true);
+    try {
+      const text = formatMenuShareText(record, members);
+      const title = record.title || `Меню на ${record.menu.days} ${plural(record.menu.days, 'день', 'дня', 'дней')}`;
+      if (navigator.share) await navigator.share({ title, text });
+      else {
+        await navigator.clipboard.writeText(text);
+        toast('Меню скопировано в буфер обмена', { tone: 'success' });
+      }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) reportError(e);
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -235,6 +255,9 @@ export default function MenuPage() {
         subtitle={`${menu.days} ${plural(menu.days, 'день', 'дня', 'дней')} · ${menu.member_ids.length} ${plural(menu.member_ids.length, 'человек', 'человека', 'человек')}`}
         actions={
           <>
+            <button type="button" className="btn ghost" onClick={() => void shareMenu()} disabled={sharing}>
+              <Icon name="share" size={18} /> Поделиться
+            </button>
             <Link className="btn ghost" to="/menu/history">
               <Icon name="list" size={18} /> История
             </Link>
@@ -342,6 +365,16 @@ export default function MenuPage() {
           }}
         />
       )}
+      <PeriodNutrition
+        report={report}
+        members={members}
+        who={viewer}
+        onDay={(d) => {
+          manualView.current = true;
+          setDate(d);
+          setView('day');
+        }}
+      />
       <VitaminPanel report={report} members={members} who={who} enabled={menu.settings.vitamins.enabled} targetSet={menu.settings.vitamins.target_set} />
       {dish && dishRef && (
         <DishSheet
@@ -583,13 +616,103 @@ function DayNutrition({ report, members, who, date, macroTolerancePct }: { repor
   );
 }
 
+function PeriodNutrition({ report, members, who, onDay }: { report: MemberReport[] | null; members: Member[]; who: string; onDay: (date: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!report) return null;
+  const rows = report.filter((r) => who === 'all' || r.member_id === who);
+  if (rows.length === 0) return null;
+  const summaries = rows.map((r) => ({ r, s: summarizePeriodReport(r) }));
+  const first = summaries[0]!;
+  if (first.s.daysCount === 0) return null;
+  const headerBadge =
+    summaries.length === 1
+      ? `≈ ${num(first.s.avgKcal)} ккал/день`
+      : `${first.s.daysCount} ${plural(first.s.daysCount, 'день', 'дня', 'дней')}`;
+
+  return (
+    <section className="card">
+      <button type="button" className="row between" style={{ width: '100%', border: 0, background: 'none', padding: 0, cursor: 'pointer' }} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <h3>КБЖУ за период</h3>
+        <span className="row">
+          <span className="badge">{headerBadge}</span>
+          <Icon name="down" size={18} />
+        </span>
+      </button>
+      {open && (
+        <div className="stack fade-in" style={{ marginTop: 14 }}>
+          {summaries.map(({ r, s }) => (
+            <div key={r.member_id} className="stack" style={{ ['--gap' as string]: '10px' }}>
+              {members.length > 1 && <strong>{r.name}</strong>}
+              <div className="kbju">
+                <div>
+                  <b>{num(s.avgKcal)}</b>
+                  <small>ккал / день</small>
+                </div>
+                <div>
+                  <b>{num(s.avgProtein)}</b>
+                  <small>белки, г</small>
+                </div>
+                <div>
+                  <b>{num(s.avgFat)}</b>
+                  <small>жиры, г</small>
+                </div>
+                <div>
+                  <b>{num(s.avgCarbs)}</b>
+                  <small>углев., г</small>
+                </div>
+              </div>
+              <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+                {s.targetDaysTotal > 0 && (
+                  <span className={`badge ${s.targetDaysOk === s.targetDaysTotal ? 'green' : 'yellow'}`}>
+                    В допуске по ккал: {s.targetDaysOk} из {s.targetDaysTotal} дн.
+                  </span>
+                )}
+                {s.minDay && s.maxDay && s.daysCount > 1 && (
+                  <span className="muted tiny">
+                    Разброс: {num(s.minDay.kcal)}–{num(s.maxDay.kcal)} ккал
+                  </span>
+                )}
+              </div>
+              <div className="period-bars" role="list" aria-label="Калорийность по дням">
+                {s.days.map((bar) => {
+                  const pct = s.maxBarKcal > 0 ? Math.min(100, Math.round((bar.kcal / s.maxBarKcal) * 100)) : 0;
+                  const tone = bar.status === 'ok' ? 'ok' : bar.status === 'above' || bar.status === 'below' ? 'warn' : 'neutral';
+                  return (
+                    <button
+                      type="button"
+                      key={bar.date}
+                      role="listitem"
+                      className="period-bar-row"
+                      onClick={() => onDay(bar.date)}
+                      title={`Открыть ${dayMonth(bar.date)}`}
+                    >
+                      <span className="period-bar-day tiny muted">
+                        {weekdayShort(bar.date)}, {Number(bar.date.slice(8))}
+                      </span>
+                      <span className="period-bar-track" aria-hidden="true">
+                        <span className="period-bar-fill" data-tone={tone} style={{ width: `${pct}%` }} />
+                      </span>
+                      <span className="period-bar-val num tiny">{kcal(bar.kcal)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {s.incomplete && <p className="muted tiny">Для части продуктов нет данных — средние значения могут быть занижены.</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function VitaminPanel({ report, members, who, enabled, targetSet }: { report: MemberReport[] | null; members: Member[]; who: string; enabled: boolean; targetSet: string | null }) {
   const [open, setOpen] = useState(false);
   if (!report || !targetSet) return null;
   const rows = report.filter((r) => who === 'all' || r.member_id === who);
   return (
     <section className="card">
-      <button className="row between" style={{ width: '100%', border: 0, background: 'none', padding: 0, cursor: 'pointer' }} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+      <button type="button" className="row between" style={{ width: '100%', border: 0, background: 'none', padding: 0, cursor: 'pointer' }} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <h3>Витамины за период</h3>
         <span className="row">
           {enabled ? <span className="badge green">учитываются в подборе</span> : <span className="badge">только отчёт</span>}
@@ -743,8 +866,12 @@ function DishSheet({
   onRecipe: (id: string) => void;
 }) {
   const { gateway, reportError } = useApp();
+  const { catalog: fullCatalog } = useFullCatalog();
   const { ref } = dish;
   const [candidates, setCandidates] = useState<RankedCandidate[] | null>(null);
+  const [candQuery, setCandQuery] = useState('');
+  const [candSort, setCandSort] = useState<'rank' | 'time' | 'kcal'>('rank');
+  const [showAllCands, setShowAllCands] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const menu = record.menu;
   const recipe = ref.recipe;
@@ -762,6 +889,29 @@ function DishSheet({
       reportError(e);
     }
   };
+
+  const filteredCandidates = useMemo(() => {
+    if (!candidates) return [];
+    const tokens = searchTokens(candQuery);
+    const enriched = candidates
+      .map((c, idx) => {
+        const cr = fullCatalog.recipes[c.recipe_id] ?? menu.snapshot.recipes[c.recipe_id];
+        const sum = cr ? summarize(fullCatalog, cr) : null;
+        return { c, cr, sum, idx };
+      })
+      .filter(({ c, cr }) => {
+        if (!tokens.length) return true;
+        return matchesSearch(cr?.name ?? c.recipe_id, tokens);
+      });
+    if (candSort === 'time') {
+      enriched.sort((a, b) => (a.sum?.totalMin ?? 9999) - (b.sum?.totalMin ?? 9999) || a.idx - b.idx);
+    } else if (candSort === 'kcal') {
+      enriched.sort((a, b) => (a.sum?.perServing.kcal.value ?? 99999) - (b.sum?.perServing.kcal.value ?? 99999) || a.idx - b.idx);
+    }
+    return enriched;
+  }, [candidates, candQuery, candSort, fullCatalog, menu.snapshot.recipes]);
+
+  const visibleCandidates = showAllCands ? filteredCandidates : filteredCandidates.slice(0, 10);
   const eaters = Object.keys(ref.item.portions);
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? 'удалённый участник';
   const moveTo = (d: string, s: string) =>
@@ -912,39 +1062,64 @@ function DishSheet({
               )}
             </div>
             {candidates && candidates.length === 0 && <p className="muted small">Других подходящих блюд нет с учётом запретов, техники и режима повторов.</p>}
-            {candidates?.slice(0, 8).map((c) => {
-              const cr = menu.snapshot.recipes[c.recipe_id];
-              return (
-                <button
-                  key={c.recipe_id}
-                  className="card flat row"
-                  style={{ textAlign: 'left', cursor: 'pointer', padding: 10 }}
-                  disabled={busy || c.recipe_id === recipe?.id}
-                  onClick={() => void runOp({ op: 'replace', item_id: ref.item.id, recipe_id: c.recipe_id, method_id: c.method_id }, { message: 'Блюдо заменено', undo: recipe ? { op: 'replace', item_id: ref.item.id, recipe_id: recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId } : undefined })}
-                >
-                  <CandidateName id={c.recipe_id} fallback={cr?.name} />
-                </button>
-              );
-            })}
+            {candidates && candidates.length > 0 && (
+              <>
+                <input
+                  className="input"
+                  type="search"
+                  placeholder="Найти замену по названию…"
+                  aria-label="Поиск среди вариантов замены"
+                  value={candQuery}
+                  onChange={(e) => {
+                    setCandQuery(e.target.value);
+                    setShowAllCands(false);
+                  }}
+                />
+                <div className="chips" role="group" aria-label="Сортировка вариантов">
+                  <button type="button" className="chip" aria-pressed={candSort === 'rank'} onClick={() => setCandSort('rank')}>
+                    По подбору
+                  </button>
+                  <button type="button" className="chip" aria-pressed={candSort === 'time'} onClick={() => setCandSort('time')}>
+                    Быстрее
+                  </button>
+                  <button type="button" className="chip" aria-pressed={candSort === 'kcal'} onClick={() => setCandSort('kcal')}>
+                    Меньше ккал
+                  </button>
+                </div>
+              </>
+            )}
+            {visibleCandidates.map(({ c, cr, sum }) => (
+              <button
+                key={c.recipe_id}
+                className="card flat row"
+                style={{ textAlign: 'left', cursor: 'pointer', padding: 10 }}
+                disabled={busy || c.recipe_id === recipe?.id}
+                onClick={() => void runOp({ op: 'replace', item_id: ref.item.id, recipe_id: c.recipe_id, method_id: c.method_id }, { message: 'Блюдо заменено', undo: recipe ? { op: 'replace', item_id: ref.item.id, recipe_id: recipe.id, method_id: ref.methodId, portions: { ...ref.item.portions }, batch_id: ref.batchId } : undefined })}
+              >
+                <span style={{ width: 52, height: 52, flex: 'none' }}>{cr && <RecipeCover recipe={cr} rounded />}</span>
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <strong>{cr?.name ?? c.recipe_id}</strong>
+                  {sum && (
+                    <span className="muted small" style={{ display: 'block' }}>
+                      {minutes(sum.totalMin)} · {kcal(sum.perServing.kcal.value)} на порцию
+                    </span>
+                  )}
+                </span>
+                <Icon name="swap" size={18} />
+              </button>
+            ))}
+            {filteredCandidates.length > visibleCandidates.length && (
+              <button type="button" className="btn ghost small" onClick={() => setShowAllCands(true)}>
+                Показать ещё ({filteredCandidates.length - visibleCandidates.length})
+              </button>
+            )}
+            {candidates && candidates.length > 0 && candQuery.trim() && filteredCandidates.length === 0 && (
+              <p className="muted small">Подходящих вариантов с таким названием нет.</p>
+            )}
           </div>
         )}
       </div>
     </Sheet>
-  );
-}
-
-function CandidateName({ id, fallback }: { id: string; fallback?: string }) {
-  const { catalog } = useFullCatalog();
-  const r = catalog.recipes[id];
-  return (
-    <>
-      <span style={{ width: 52, height: 52, flex: 'none' }}>{r && <RecipeCover recipe={r} rounded />}</span>
-      <span className="grow">
-        <strong>{r?.name ?? fallback ?? id}</strong>
-        {r && <span className="muted small" style={{ display: 'block' }}>{minutes(summarize(catalog, r).totalMin)}</span>}
-      </span>
-      <Icon name="swap" size={18} />
-    </>
   );
 }
 
