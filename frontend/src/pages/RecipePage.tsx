@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { availableDisplayUnits, convertQuantity, recipeNutrition, selectMethod, UNIT_NAMES, VITAMIN_IDS } from '../engine';
 import type { CookingMethod, Recipe, RecipeUnit } from '../engine';
 import { useApp } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Banner, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
+import { extractStepMinutes, formatCountdown } from '../lib/cooking';
 import { humanDate } from '../lib/dates';
 import { minutes, num } from '../lib/format';
 import { allergenName, CATEGORY_NAMES, equipmentName, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
@@ -22,8 +23,41 @@ function fmtQty(qty: number): string {
   return num(qty, 2);
 }
 
+interface CookIngredientItem {
+  name: string;
+  stateNote: string | null;
+  amountText: string;
+}
+
+function playTimerChime() {
+  try {
+    const W = window as Window & { webkitAudioContext?: typeof AudioContext };
+    const Ctx = window.AudioContext ?? W.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.14);
+      gain.gain.setValueAtTime(0.001, now + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.3);
+    });
+    setTimeout(() => void ctx.close().catch(() => undefined), 1000);
+  } catch {
+    // Audio playback may be blocked by autoplay policy; status text and vibration still notify.
+  }
+}
+
 export default function RecipePage() {
   const { recipeId = '' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { gateway, household, canWrite, favorites, toggleFavorite, reportError, toast, bump } = useApp();
   const custom = useFullCatalog();
   const catalog = custom.catalog;
@@ -40,8 +74,13 @@ export default function RecipePage() {
 
   useEffect(() => {
     if (recipe) {
-      setServings(recipe.servings);
-      setMethodId((selectMethod(recipe, equipment) ?? recipe.methods[0])?.id ?? null);
+      const rawPortions = Number(searchParams.get('portions'));
+      const initialPortions = Number.isFinite(rawPortions) && rawPortions >= 0.25 && rawPortions <= 30 ? Math.round(rawPortions * 100) / 100 : recipe.servings;
+      const rawMethod = searchParams.get('method');
+      const initialMethod = rawMethod && recipe.methods.some((m) => m.id === rawMethod) ? rawMethod : (selectMethod(recipe, equipment) ?? recipe.methods[0])?.id ?? null;
+      setServings(initialPortions);
+      setMethodId(initialMethod);
+      if (searchParams.get('cook') === '1') setCooking(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe?.id]);
@@ -69,6 +108,27 @@ export default function RecipePage() {
   const estimatedNames = ingredientProducts.filter((p) => !sourceOf(p)?.verified).map((p) => p.name.toLowerCase());
   const verifiedSources = [...new Set(ingredientProducts.map(sourceOf).filter((x) => x?.verified).map((x) => x?.name))];
   const estimated = estimatedNames.length > 0;
+
+  const scaledIngredients: CookIngredientItem[] = recipe.ingredients.map((ing, i) => {
+    const product = catalog.products[ing.product];
+    const unit = units[i] ?? ing.unit;
+    const shown = product ? convertQuantity(product, ing.qty * scale, ing.unit, unit) : null;
+    const value = shown ?? { qty: ing.qty * scale, unit: ing.unit, approximate: false };
+    return {
+      name: product?.name ?? ing.product,
+      stateNote: product && product.state !== 'raw' && product.state !== 'processed' ? (product.state === 'dry' ? 'в сухом виде' : 'в готовом виде') : null,
+      amountText: `${value.approximate ? '≈ ' : ''}${fmtQty(value.qty)} ${UNIT_NAMES[value.unit]}`,
+    };
+  });
+
+  const closeCook = () => {
+    setCooking(false);
+    if (searchParams.has('cook')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('cook');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   return (
     <article className="stack fade-in" style={{ ['--gap' as string]: '18px' }}>
@@ -152,7 +212,7 @@ export default function RecipePage() {
                 options={[
                   { value: 'serving', label: 'Порция' },
                   { value: '100g', label: '100 г' },
-                  { value: 'total', label: `${portions} порц.` },
+                  { value: 'total', label: `${num(portions, Number.isInteger(portions) ? 0 : 1)} порц.` },
                 ]}
               />
             </div>
@@ -188,7 +248,15 @@ export default function RecipePage() {
         <section className="card span-3 stack">
           <div className="row between wrap">
             <h2>Ингредиенты</h2>
-            <Stepper label="Порции" value={portions} onChange={setServings} min={1} max={30} step={1} format={(v) => `${v} порц.`} />
+            <Stepper
+              label="Порции"
+              value={portions}
+              onChange={setServings}
+              min={Number.isInteger(portions) ? 1 : 0.5}
+              max={30}
+              step={Number.isInteger(portions) ? 1 : 0.5}
+              format={(v) => `${num(v, Number.isInteger(v) ? 0 : 1)} порц.`}
+            />
           </div>
           <ul className="ingredients">
             {recipe.ingredients.map((ing, i) => {
@@ -285,7 +353,7 @@ export default function RecipePage() {
         </details>
       </section>
 
-      {cooking && <CookMode recipe={recipe} method={method} onClose={() => setCooking(false)} />}
+      {cooking && <CookMode recipe={recipe} method={method} portions={portions} ingredients={scaledIngredients} onClose={closeCook} />}
       {canWrite && addOpen && <AddToMenuSheet recipe={recipe} onClose={() => setAddOpen(false)} />}
       {canWrite && deleteOpen && (
         <Sheet
@@ -323,16 +391,50 @@ export default function RecipePage() {
   );
 }
 
-function CookMode({ recipe, method, onClose }: { recipe: Recipe; method: CookingMethod; onClose: () => void }) {
+function CookMode({
+  recipe,
+  method,
+  portions,
+  ingredients,
+  onClose,
+}: {
+  recipe: Recipe;
+  method: CookingMethod;
+  portions: number;
+  ingredients: CookIngredientItem[];
+  onClose: () => void;
+}) {
+  const titleId = useId();
+  const ingPanelId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const [step, setStep] = useState(0);
+  const [ingOpen, setIngOpen] = useState(false);
+  const [checked, setChecked] = useState<number[]>([]);
+  const [timerLeft, setTimerLeft] = useState<number | null>(null);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerDone, setTimerDone] = useState(false);
+  const totalSteps = Math.max(1, method.steps.length);
+  const closeCurrent = useRef(onClose);
+  closeCurrent.current = onClose;
+
   useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const rootEl = document.getElementById('root') as (HTMLElement & { inert?: boolean }) | null;
+    if (rootEl) rootEl.inert = true;
+    closeRef.current?.focus();
     let lock: { release: () => Promise<void> } | null = null;
     const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
     nav.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => undefined);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') setStep((s) => Math.min(method.steps.length - 1, s + 1));
+      if (e.key === 'Escape') {
+        closeCurrent.current();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || (target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'checkbox'))) return;
+      if (e.key === 'ArrowRight') setStep((s) => Math.min(totalSteps - 1, s + 1));
       if (e.key === 'ArrowLeft') setStep((s) => Math.max(0, s - 1));
-      if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
     // The page under the full-screen overlay must not scroll.
@@ -340,39 +442,191 @@ function CookMode({ recipe, method, onClose }: { recipe: Recipe; method: Cooking
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
+      if (rootEl) rootEl.inert = false;
       void lock?.release();
+      prev?.focus?.();
     };
-  }, [method.steps.length, onClose]);
+  }, [totalSteps]);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setTimerLeft((cur) => {
+        if (cur === null) return null;
+        if (cur <= 1) {
+          setTimerRunning(false);
+          setTimerDone(true);
+          playTimerChime();
+          navigator.vibrate?.([200, 100, 200]);
+          return 0;
+        }
+        return cur - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
+
+  const currentText = method.steps[step] ?? '';
+  const stepMinutes = extractStepMinutes(currentText);
+  const quickPresets = [...stepMinutes, ...[1, 5, 10].filter((m) => !stepMinutes.includes(m))].slice(0, 4);
+
+  const startTimer = (mins: number) => {
+    setTimerDone(false);
+    setTimerLeft(Math.max(1, Math.round(mins * 60)));
+    setTimerRunning(true);
+  };
+
+  const resetTimer = () => {
+    setTimerRunning(false);
+    setTimerDone(false);
+    setTimerLeft(null);
+  };
+
+  const toggleIng = (idx: number) => {
+    setChecked((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
+  };
+
   // A full-screen overlay rendered into <body>, out of reach of transformed ancestors.
   return createPortal(
-    <div className="cook-mode" role="dialog" aria-modal="true" aria-label={`Режим готовки: ${recipe.name}`}>
-      <div className="row between">
-        <div>
-          <div className="muted small">{recipe.name}</div>
+    <div className="cook-mode" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="cook-head">
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div id={titleId} className="muted small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {recipe.name} · {num(portions, Number.isInteger(portions) ? 0 : 1)} порц.
+          </div>
           <strong>
-            Шаг {step + 1} из {method.steps.length}
+            Шаг {step + 1} из {totalSteps}
           </strong>
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="Закрыть режим готовки">
+        <button
+          type="button"
+          className={`btn small ${ingOpen ? 'primary' : 'ghost'}`}
+          aria-expanded={ingOpen}
+          aria-controls={ingPanelId}
+          onClick={() => setIngOpen((v) => !v)}
+        >
+          <Icon name="list" size={16} /> Ингредиенты ({checked.length}/{ingredients.length})
+        </button>
+        <button ref={closeRef} type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть режим готовки">
           <Icon name="close" />
         </button>
       </div>
-      <div className="progress" style={{ marginTop: 12 }}>
-        <span style={{ width: `${((step + 1) / method.steps.length) * 100}%` }} />
+      <div className="progress" style={{ marginTop: 10 }}>
+        <span style={{ width: `${((step + 1) / totalSteps) * 100}%` }} />
       </div>
-      <p className="step-text" aria-live="polite">
-        {method.steps[step]}
-      </p>
-      <div className="row">
-        <button className="btn big ghost grow" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>
+
+      <div className={`cook-body${ingOpen ? ' with-ing' : ''}`}>
+        {ingOpen && (
+          <aside id={ingPanelId} className="card cook-ingredients" aria-label="Ингредиенты для этого блюда">
+            <div className="row between" style={{ marginBottom: 8 }}>
+              <strong>Ингредиенты</strong>
+              <span className="muted tiny">{num(portions, Number.isInteger(portions) ? 0 : 1)} порц.</span>
+            </div>
+            <div className="cook-ing-list">
+              {ingredients.map((item, i) => {
+                const done = checked.includes(i);
+                return (
+                  <label key={i} className={`cook-ing-row${done ? ' done' : ''}`}>
+                    <input type="checkbox" className="check" checked={done} onChange={() => toggleIng(i)} />
+                    <span className="grow">
+                      {item.name}
+                      {item.stateNote && <span className="muted tiny"> · {item.stateNote}</span>}
+                    </span>
+                    <span className="num small" style={{ fontWeight: 650 }}>
+                      {item.amountText}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </aside>
+        )}
+
+        <div
+          className="cook-stage"
+          onTouchStart={(e) => {
+            if (e.touches.length === 1) {
+              const t = e.touches[0]!;
+              touchStart.current = { x: t.clientX, y: t.clientY };
+            }
+          }}
+          onTouchEnd={(e) => {
+            const start = touchStart.current;
+            touchStart.current = null;
+            if (!start || e.changedTouches.length !== 1) return;
+            const t = e.changedTouches[0]!;
+            const dx = t.clientX - start.x;
+            const dy = t.clientY - start.y;
+            if (Math.abs(dx) >= 56 && Math.abs(dy) < 48) {
+              if (dx < 0) setStep((s) => Math.min(totalSteps - 1, s + 1));
+              else setStep((s) => Math.max(0, s - 1));
+            }
+          }}
+        >
+          <p className="step-text" aria-live="polite">
+            {currentText}
+          </p>
+        </div>
+      </div>
+
+      <div className={`cook-timer${timerDone ? ' done' : ''}`}>
+        <Icon name="timer" size={18} />
+        {timerLeft === null ? (
+          <div className="row wrap grow" style={{ ['--gap' as string]: '6px' }}>
+            <span className="muted small">Таймер:</span>
+            {quickPresets.map((m) => (
+              <button key={m} type="button" className={`chip${stepMinutes.includes(m) ? ' accent' : ''}`} onClick={() => startTimer(m)}>
+                {m} мин
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="row wrap grow between" style={{ ['--gap' as string]: '8px' }}>
+            <div className="row" style={{ ['--gap' as string]: '8px' }}>
+              <span className="cook-timer-clock num" aria-live="off">
+                {formatCountdown(timerLeft)}
+              </span>
+              {timerDone && (
+                <span className="badge orange" role="status" aria-live="polite">
+                  Время вышло!
+                </span>
+              )}
+            </div>
+            <div className="row wrap" style={{ ['--gap' as string]: '6px' }}>
+              {!timerDone && (
+                <button type="button" className="btn small" onClick={() => setTimerRunning((r) => !r)}>
+                  {timerRunning ? 'Пауза' : 'Продолжить'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  setTimerDone(false);
+                  setTimerLeft((s) => (s ?? 0) + 60);
+                  setTimerRunning(true);
+                }}
+              >
+                +1 мин
+              </button>
+              <button type="button" className="icon-btn small" onClick={resetTimer} aria-label="Сбросить таймер">
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="row cook-nav">
+        <button type="button" className="btn big ghost grow" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>
           <Icon name="back" /> Назад
         </button>
-        {step < method.steps.length - 1 ? (
-          <button className="btn big primary grow" onClick={() => setStep((s) => s + 1)}>
+        {step < totalSteps - 1 ? (
+          <button type="button" className="btn big primary grow" onClick={() => setStep((s) => s + 1)}>
             Дальше <Icon name="chevron" />
           </button>
         ) : (
-          <button className="btn big primary grow" onClick={onClose}>
+          <button type="button" className="btn big primary grow" onClick={onClose}>
             Готово <Icon name="check" />
           </button>
         )}

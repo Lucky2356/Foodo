@@ -1,0 +1,124 @@
+/* ===== Cook Mode enhancements ============================================ */
+.cook-mode {
+  gap: 10px;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.cook-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  flex: none;
+}
+
+.cook-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  overflow: hidden;
+}
+
+.cook-body.with-ing {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.cook-ingredients {
+  padding: 12px 14px;
+  max-height: 36dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cook-ing-list {
+  display: grid;
+  gap: 4px;
+}
+
+.cook-ing-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 2px;
+  border-bottom: 1px dashed var(--border);
+  cursor: pointer;
+}
+
+.cook-ing-row:last-child {
+  border-bottom: 0;
+}
+
+.cook-ing-row.done {
+  opacity: 0.58;
+  text-decoration: line-through;
+}
+
+.cook-stage {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  touch-action: pan-y;
+}
+
+.cook-mode .step-text {
+  flex: 0 0 auto;
+  margin: auto 0;
+}
+
+.cook-timer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.cook-timer.done {
+  background: var(--attention-soft);
+  border-color: var(--accent);
+}
+
+.cook-timer-clock {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.chip.accent {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.cook-nav {
+  flex: none;
+}
+
+@media (min-width: 840px) {
+  .cook-body.with-ing {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .cook-ingredients {
+    max-height: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .cook-timer .chip,
+  .cook-timer .btn.small {
+    min-height: 40px;
+  }
+}

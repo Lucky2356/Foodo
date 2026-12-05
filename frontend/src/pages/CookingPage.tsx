@@ -132,6 +132,11 @@ function CookDaySection({ day, today, canWrite, onCook, folded = false }: { day:
 function CookTaskCard({ task: t, day, canWrite, onCook }: { task: CookTask; day: CookDay; canWrite: boolean; onCook: (t: CookTask) => Promise<void> }) {
   const sameDay = t.meals.filter((m) => m.date === day.date).map((m) => (SLOT_NAMES[m.slot] ?? m.slot).toLowerCase());
   const later = t.meals.filter((m) => m.date !== day.date).map((m) => `${(SLOT_NAMES[m.slot] ?? m.slot).toLowerCase()} ${dayMonth(m.date)}`);
+  const batchPortions = Math.max(0.25, Math.min(30, Math.round(t.portions * 100) / 100));
+  const qs = new URLSearchParams({ portions: String(batchPortions) });
+  if (t.methodId) qs.set('method', t.methodId);
+  const recipeUrl = `/recipes/${t.recipeId}?${qs.toString()}`;
+  const cookUrl = `${recipeUrl}&cook=1`;
   return (
     <article className={`card cook-task${t.cooked ? ' done' : ''}`}>
       <div className="cook-thumb" aria-hidden="true">
@@ -157,9 +162,14 @@ function CookTaskCard({ task: t, day, canWrite, onCook }: { task: CookTask; day:
         )}
         <div className="row wrap" style={{ marginTop: 4 }}>
           {t.recipe && (
-            <Link className="btn small ghost" to={`/recipes/${t.recipeId}`}>
-              <Icon name="book" size={16} /> Как готовить
-            </Link>
+            <>
+              <Link className="btn small ghost" to={recipeUrl}>
+                <Icon name="book" size={16} /> Как готовить
+              </Link>
+              <Link className="btn small" to={cookUrl}>
+                <Icon name="play" size={16} /> Готовить
+              </Link>
+            </>
           )}
           {t.cooked ? (
             <span className="badge green">
