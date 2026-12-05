@@ -276,11 +276,11 @@ test.describe('guest mode (static site, no server)', () => {
     await page.getByRole('option', { name: /Картофель/ }).first().click();
     await page.locator('input[aria-label^="Количество:"]').first().fill('400');
     await expect(page.getByText('На 1 порцию (предварительно)')).toBeVisible();
-    await page.getByLabel('Шаг 1').fill('Почистить');
+    await page.getByRole('textbox', { name: 'Шаг 1', exact: true }).fill('Почистить');
     await page.getByRole('button', { name: 'Добавить шаг' }).click();
-    await page.getByLabel('Шаг 2').fill('Сварить');
+    await page.getByRole('textbox', { name: 'Шаг 2', exact: true }).fill('Сварить');
     await page.getByRole('button', { name: 'Шаг 2 вверх' }).click();
-    await expect(page.getByLabel('Шаг 1')).toHaveValue('Сварить');
+    await expect(page.getByRole('textbox', { name: 'Шаг 1', exact: true })).toHaveValue('Сварить');
     await noHorizontalScroll(page);
 
     await onboard(page);
