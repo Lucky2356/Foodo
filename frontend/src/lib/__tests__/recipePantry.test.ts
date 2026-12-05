@@ -190,7 +190,7 @@ describe('formatRecipeIngredientsText', () => {
     expect(text).toContain('Блюдо r1 (4 порции):');
     expect(text).toContain('- Картофель — 0,6 кг');
     expect(text).toContain('- Молоко — 400 мл');
-    expect(text).toContain('- Вода — 1 000 мл');
+    expect(text).toMatch(/- Вода — 1[\s\u00a0]000 мл/);
   });
 });
 
