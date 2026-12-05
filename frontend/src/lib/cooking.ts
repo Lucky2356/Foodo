@@ -1,7 +1,9 @@
 // «Готовка»: the cooking plan of a menu — which batch to cook on which day, for how many portions,
 // which meals it feeds and what goes to the fridge. Kept free of React so it can be tested.
 
-import type { Menu, Recipe } from '../engine';
+import { cleanQty, toBase } from '../engine';
+import type { BaseUnit, Catalog, Ingredient, Menu, PantryItem, Recipe } from '../engine';
+import { ingredientPantryMatch } from './recipePantry';
 
 export interface CookTask {
   batchId: string;
@@ -28,6 +30,15 @@ export interface CookDay {
   tasks: CookTask[];
   /** Hands-on time of the day's dishes, when every dish has it. */
   activeMin: number | null;
+}
+
+export interface CookDayIngredient {
+  productId: string;
+  name: string;
+  qty: number;
+  unit: BaseUnit | Ingredient['unit'];
+  recipes: string[];
+  atHome: boolean;
 }
 
 const SLOT_ORDER: Record<string, number> = { breakfast: 0, lunch: 1, snack: 2, dinner: 3 };
@@ -75,6 +86,52 @@ export function cookingPlan(menu: Menu, cooked: string[]): CookDay[] {
       const known = sorted.every((t) => t.activeMin !== null);
       return { date, tasks: sorted, activeMin: known ? sorted.reduce((s, t) => s + (t.activeMin ?? 0), 0) : null };
     });
+}
+
+/**
+ * Aggregates scaled purchasable ingredients across all un-cooked dishes of one cooking day
+ * for kitchen mise-en-place preparation, annotating pantry availability.
+ */
+export function summarizeCookDayIngredients(
+  day: CookDay,
+  catalog: Catalog,
+  pantryItems: readonly PantryItem[],
+  today: string,
+): CookDayIngredient[] {
+  const map = new Map<string, { productId: string; name: string; qty: number; unit: BaseUnit | Ingredient['unit']; recipes: string[] }>();
+
+  for (const task of day.tasks) {
+    if (task.cooked || !task.recipe || task.recipe.servings <= 0) continue;
+    const scale = task.portions / task.recipe.servings;
+    for (const ing of task.recipe.ingredients) {
+      const product = catalog.products[ing.product];
+      if (product?.purchasable === false) continue;
+      const baseAmount = product ? toBase(product, ing.qty * scale, ing.unit) : null;
+      const unit: BaseUnit | Ingredient['unit'] = baseAmount !== null && product ? product.base_unit : ing.unit;
+      const qty = cleanQty(baseAmount ?? ing.qty * scale);
+      const key = `${ing.product}:${unit}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.qty = cleanQty(existing.qty + qty);
+        if (!existing.recipes.includes(task.recipe.name)) existing.recipes.push(task.recipe.name);
+      } else {
+        map.set(key, {
+          productId: ing.product,
+          name: product?.name ?? ing.product,
+          qty,
+          unit,
+          recipes: [task.recipe.name],
+        });
+      }
+    }
+  }
+
+  return [...map.values()]
+    .map((item) => ({
+      ...item,
+      atHome: ingredientPantryMatch(catalog.products[item.productId], item.qty, item.unit, pantryItems, today).status === 'enough',
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
 
 const STEP_TIME_RE = /(\d+(?:[.,]\d+)?)\s*(?:[-–—]\s*(\d+(?:[.,]\d+)?)\s*)?(мин(?:ут[уыа]?)?|ч(?:ас(?:а|ов)?)?)(?![а-яёa-z])/gi;
