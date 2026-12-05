@@ -1,17 +1,21 @@
-import { useDeferredValue, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { effectiveRestrictions, productClosure, recipeSpice } from '../engine';
 import type { Recipe } from '../engine';
+import type { MenuRecord } from '../data/types';
 import { useApp } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
+import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Chip, Empty, PageHead, RecipeCover, Sheet, Switch } from '../ui/kit';
+import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { kcal, minutes } from '../lib/format';
-import { CATEGORY_NAMES, matchesSearch, QUICK_EXCLUSIONS, searchTokens, SKILL_NAMES, summarize } from '../lib/recipes';
+import { CATEGORY_NAMES, matchesSearch, QUICK_EXCLUSIONS, searchTokens, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
 
 const PAGE = 24;
+type SortMode = 'name' | 'time' | 'kcal';
 
-export function RecipeCard({ recipe }: { recipe: Recipe }) {
+export function RecipeCard({ recipe, onAddToMenu }: { recipe: Recipe; onAddToMenu?: (recipe: Recipe) => void }) {
   const { catalog, favorites, toggleFavorite, canWrite } = useApp();
   const s = summarize(catalog, recipe);
   const fav = favorites.has(recipe.id);
@@ -39,8 +43,16 @@ export function RecipeCard({ recipe }: { recipe: Recipe }) {
           </div>
         </div>
       </Link>
+      {canWrite && onAddToMenu && (
+        <div className="recipe-card-foot">
+          <button type="button" className="btn small ghost" onClick={() => onAddToMenu(recipe)}>
+            <Icon name="plus" size={15} /> В меню
+          </button>
+        </div>
+      )}
       {canWrite && (
         <button
+          type="button"
           className={`icon-btn ${fav ? 'active' : ''}`}
           style={{ position: 'absolute', top: 8, right: 8, background: 'color-mix(in srgb, var(--surface) 85%, transparent)' }}
           aria-pressed={fav}
@@ -55,23 +67,52 @@ export function RecipeCard({ recipe }: { recipe: Recipe }) {
 }
 
 export default function RecipesPage() {
-  const { household, canWrite } = useApp();
+  const { household, canWrite, favorites, gateway, reportError, toast } = useApp();
   // Own recipes are listed together with the public ones (marked «Мой рецепт»).
-  const { catalog } = useFullCatalog();
-  const [query, setQuery] = useState('');
-  const deferred = useDeferredValue(query);
-  const [category, setCategory] = useState<string | null>(null);
-  const [maxTime, setMaxTime] = useState<number | null>(null);
-  const [familyBans, setFamilyBans] = useState(true);
-  const [extra, setExtra] = useState<Set<string>>(new Set());
-  const [onlyMyKitchen, setOnlyMyKitchen] = useState(false);
-  const [dietType, setDietType] = useState<string | null>(null);
-  const [cuisine, setCuisine] = useState<string | null>(null);
-  const [kidsOnly, setKidsOnly] = useState(false);
-  const [mildOnly, setMildOnly] = useState(false);
-  const [sort, setSort] = useState<'name' | 'time' | 'kcal'>('name');
+  const { catalog, custom } = useFullCatalog();
+  const { record, setRecord } = useCurrentMenu();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [addingRecipe, setAddingRecipe] = useState<Recipe | null>(null);
   const [limit, setLimit] = useState(PAGE);
+
+  const query = searchParams.get('q') ?? '';
+  const deferred = useDeferredValue(query);
+  const category = searchParams.get('cat');
+  const timeParam = searchParams.get('time');
+  const maxTime = timeParam && Number.isFinite(Number(timeParam)) ? Number(timeParam) : null;
+  const familyBans = searchParams.get('bans') !== '0';
+  const extraRaw = searchParams.get('ex') ?? '';
+  const extra = useMemo(() => new Set(extraRaw ? extraRaw.split(',').filter(Boolean) : []), [extraRaw]);
+  const onlyMyKitchen = searchParams.get('kitchen') === '1';
+  const onlyFav = searchParams.get('fav') === '1';
+  const onlyOwn = searchParams.get('own') === '1';
+  const dietType = searchParams.get('diet');
+  const cuisine = searchParams.get('cuisine');
+  const kidsOnly = searchParams.get('kids') === '1';
+  const mildOnly = searchParams.get('mild') === '1';
+  const sortRaw = searchParams.get('sort');
+  const sort: SortMode = sortRaw === 'time' || sortRaw === 'kcal' ? sortRaw : 'name';
+
+  const setParams = useCallback(
+    (mutate: (p: URLSearchParams) => void) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          mutate(next);
+          return next;
+        },
+        { replace: true },
+      );
+      setLimit(PAGE);
+    },
+    [setSearchParams],
+  );
+
+  const setOrDel = (p: URLSearchParams, key: string, val: string | null) => {
+    if (val) p.set(key, val);
+    else p.delete(key);
+  };
 
   const familyRestrictions = useMemo(() => {
     const products = new Set<string>();
@@ -106,6 +147,8 @@ export default function RecipesPage() {
     }
     const equipment = new Set(household?.settings.plan.equipment ?? []);
     const list = Object.values(catalog.recipes).filter((r) => {
+      if (onlyFav && !favorites.has(r.id)) return false;
+      if (onlyOwn && r.visibility !== 'private') return false;
       if (category && r.category !== category) return false;
       if (cuisine && r.cuisine !== cuisine) return false;
       if (kidsOnly && !r.kid_friendly) return false;
@@ -129,10 +172,40 @@ export default function RecipesPage() {
       return a.name.localeCompare(b.name, 'ru');
     });
     return list;
-  }, [catalog, deferred, category, maxTime, familyBans, familyRestrictions, extra, onlyMyKitchen, sort, household, dietType, cuisine, kidsOnly, mildOnly]);
+  }, [catalog, deferred, onlyFav, onlyOwn, favorites, category, maxTime, familyBans, familyRestrictions, extra, onlyMyKitchen, sort, household, dietType, cuisine, kidsOnly, mildOnly]);
 
   const activeFilters = (maxTime !== null ? 1 : 0) + extra.size + (onlyMyKitchen ? 1 : 0) + (dietType ? 1 : 0) + (cuisine ? 1 : 0) + (kidsOnly ? 1 : 0) + (mildOnly ? 1 : 0);
   const hasFamilyBans = familyRestrictions.products.size + familyRestrictions.categories.size + familyRestrictions.allergens.size > 0;
+
+  const activeChips: { key: string; label: string; clear: () => void }[] = [];
+  if (onlyFav) activeChips.push({ key: 'fav', label: 'Избранное', clear: () => setParams((p) => p.delete('fav')) });
+  if (onlyOwn) activeChips.push({ key: 'own', label: 'Мои рецепты', clear: () => setParams((p) => p.delete('own')) });
+  if (maxTime !== null) activeChips.push({ key: 'time', label: `До ${maxTime} мин`, clear: () => setParams((p) => p.delete('time')) });
+  if (dietType) {
+    const label = catalog.reference.diet_types?.find((t) => t.id === dietType)?.name ?? dietType;
+    activeChips.push({ key: 'diet', label, clear: () => setParams((p) => p.delete('diet')) });
+  }
+  if (cuisine) {
+    const label = catalog.reference.cuisines?.find((c) => c.id === cuisine)?.name ?? cuisine;
+    activeChips.push({ key: 'cuisine', label, clear: () => setParams((p) => p.delete('cuisine')) });
+  }
+  if (kidsOnly) activeChips.push({ key: 'kids', label: 'Подходит детям', clear: () => setParams((p) => p.delete('kids')) });
+  if (mildOnly) activeChips.push({ key: 'mild', label: 'Без остроты', clear: () => setParams((p) => p.delete('mild')) });
+  if (onlyMyKitchen) activeChips.push({ key: 'kitchen', label: 'Для моей техники', clear: () => setParams((p) => p.delete('kitchen')) });
+  for (const id of extra) {
+    const label = QUICK_EXCLUSIONS.find((x) => x.id === id)?.label ?? id;
+    activeChips.push({
+      key: `ex-${id}`,
+      label,
+      clear: () =>
+        setParams((p) => {
+          const rest = [...extra].filter((x) => x !== id);
+          setOrDel(p, 'ex', rest.length ? rest.join(',') : null);
+        }),
+    });
+  }
+  if (!familyBans && hasFamilyBans) activeChips.push({ key: 'bans', label: 'Без учёта запретов семьи', clear: () => setParams((p) => p.delete('bans')) });
+  if (sort !== 'name') activeChips.push({ key: 'sort', label: sort === 'time' ? 'Быстрые сначала' : 'Лёгкие сначала', clear: () => setParams((p) => p.delete('sort')) });
 
   return (
     <div className="stack" style={{ ['--gap' as string]: '16px' }}>
@@ -157,32 +230,64 @@ export default function RecipesPage() {
             type="search"
             placeholder="Блюдо или продукт"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(PAGE);
-            }}
+            onChange={(e) => setParams((p) => setOrDel(p, 'q', e.target.value || null))}
           />
+          {query && (
+            <button type="button" className="icon-btn small search-clear" onClick={() => setParams((p) => p.delete('q'))} aria-label="Очистить поиск">
+              <Icon name="close" size={16} />
+            </button>
+          )}
         </label>
-        <button className="btn ghost" style={{ minHeight: 50 }} onClick={() => setFiltersOpen(true)}>
+        <button type="button" className="btn ghost" style={{ minHeight: 50 }} onClick={() => setFiltersOpen(true)}>
           <Icon name="settings" size={18} />
           <span className="wide-only">Фильтры</span>
           {activeFilters > 0 && <span className="badge green">{activeFilters}</span>}
         </button>
       </div>
       <div className="chips" role="group" aria-label="Категории">
-        <Chip on={category === null} onClick={() => setCategory(null)}>
+        <Chip on={category === null && !onlyFav && !onlyOwn} onClick={() => setParams((p) => { p.delete('cat'); p.delete('fav'); p.delete('own'); })}>
           Все
         </Chip>
+        <Chip on={onlyFav} onClick={() => setParams((p) => setOrDel(p, 'fav', onlyFav ? null : '1'))}>
+          Избранное{favorites.size > 0 ? ` (${favorites.size})` : ''}
+        </Chip>
+        {(custom.length > 0 || onlyOwn) && (
+          <Chip on={onlyOwn} onClick={() => setParams((p) => setOrDel(p, 'own', onlyOwn ? null : '1'))}>
+            Мои ({custom.length})
+          </Chip>
+        )}
         {Object.entries(CATEGORY_NAMES).map(([id, name]) => (
-          <Chip key={id} on={category === id} onClick={() => setCategory(category === id ? null : id)}>
+          <Chip key={id} on={category === id} onClick={() => setParams((p) => setOrDel(p, 'cat', category === id ? null : id))}>
             {name}
           </Chip>
         ))}
       </div>
+      {activeChips.length > 0 && (
+        <div className="active-filters" role="group" aria-label="Активные фильтры">
+          {activeChips.map((ch) => (
+            <button key={ch.key} type="button" className="chip on" onClick={ch.clear} aria-label={`Убрать фильтр: ${ch.label}`}>
+              {ch.label} <Icon name="close" size={14} />
+            </button>
+          ))}
+          {activeChips.length > 1 && (
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() =>
+                setParams((p) => {
+                  for (const k of ['fav', 'own', 'time', 'diet', 'cuisine', 'kids', 'mild', 'kitchen', 'ex', 'bans', 'sort']) p.delete(k);
+                })
+              }
+            >
+              Сбросить всё
+            </button>
+          )}
+        </div>
+      )}
       {hasFamilyBans && familyBans && (
         <p className="muted small">
           Скрыты блюда с запретами вашей семьи.{' '}
-          <button className="btn small ghost" onClick={() => setFamilyBans(false)}>
+          <button type="button" className="btn small ghost" onClick={() => setParams((p) => p.set('bans', '0'))}>
             Показать все
           </button>
         </p>
@@ -194,12 +299,16 @@ export default function RecipesPage() {
       ) : (
         <div className="grid recipe-list">
           {results.slice(0, limit).map((r) => (
-            <RecipeCard key={r.id} recipe={r} />
+            <RecipeCard
+              key={r.id}
+              recipe={r}
+              onAddToMenu={canWrite && record ? (rec) => setAddingRecipe(rec) : undefined}
+            />
           ))}
         </div>
       )}
       {results.length > limit && (
-        <button className="btn ghost big" onClick={() => setLimit((l) => l + PAGE)}>
+        <button type="button" className="btn ghost big" onClick={() => setLimit((l) => l + PAGE)}>
           Показать ещё ({results.length - limit})
         </button>
       )}
@@ -210,21 +319,17 @@ export default function RecipesPage() {
         footer={
           <>
             <button
+              type="button"
               className="btn ghost"
-              onClick={() => {
-                setMaxTime(null);
-                setExtra(new Set());
-                setOnlyMyKitchen(false);
-                setDietType(null);
-                setCuisine(null);
-                setKidsOnly(false);
-                setMildOnly(false);
-                setSort('name');
-              }}
+              onClick={() =>
+                setParams((p) => {
+                  for (const k of ['time', 'ex', 'kitchen', 'diet', 'cuisine', 'kids', 'mild', 'sort', 'bans']) p.delete(k);
+                })
+              }
             >
               Сбросить
             </button>
-            <button className="btn primary" onClick={() => setFiltersOpen(false)}>
+            <button type="button" className="btn primary" onClick={() => setFiltersOpen(false)}>
               Показать {results.length}
             </button>
           </>
@@ -235,7 +340,7 @@ export default function RecipesPage() {
             <span className="label">Время приготовления</span>
             <div className="chips">
               {[null, 15, 30, 45, 60].map((t) => (
-                <Chip key={String(t)} on={maxTime === t} onClick={() => setMaxTime(t)}>
+                <Chip key={String(t)} on={maxTime === t} onClick={() => setParams((p) => setOrDel(p, 'time', t === null ? null : String(t)))}>
                   {t === null ? 'Любое' : `до ${t} мин`}
                 </Chip>
               ))}
@@ -245,7 +350,7 @@ export default function RecipesPage() {
             <span className="label">Тип питания</span>
             <div className="chips">
               {(catalog.reference.diet_types ?? []).map((t) => (
-                <Chip key={t.id} on={dietType === t.id} onClick={() => setDietType(dietType === t.id ? null : t.id)}>
+                <Chip key={t.id} on={dietType === t.id} onClick={() => setParams((p) => setOrDel(p, 'diet', dietType === t.id ? null : t.id))}>
                   {t.name}
                 </Chip>
               ))}
@@ -255,14 +360,14 @@ export default function RecipesPage() {
             <span className="label">Кухня</span>
             <div className="chips">
               {(catalog.reference.cuisines ?? []).map((c) => (
-                <Chip key={c.id} on={cuisine === c.id} onClick={() => setCuisine(cuisine === c.id ? null : c.id)}>
+                <Chip key={c.id} on={cuisine === c.id} onClick={() => setParams((p) => setOrDel(p, 'cuisine', cuisine === c.id ? null : c.id))}>
                   {c.name}
                 </Chip>
               ))}
             </div>
           </div>
-          <Switch checked={kidsOnly} onChange={setKidsOnly} label="Подходит детям" />
-          <Switch checked={mildOnly} onChange={setMildOnly} label="Без остроты" />
+          <Switch checked={kidsOnly} onChange={(v) => setParams((p) => setOrDel(p, 'kids', v ? '1' : null))} label="Подходит детям" />
+          <Switch checked={mildOnly} onChange={(v) => setParams((p) => setOrDel(p, 'mild', v ? '1' : null))} label="Без остроты" />
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
             <span className="label">Исключить</span>
             <div className="chips">
@@ -272,11 +377,11 @@ export default function RecipesPage() {
                   tone="ban"
                   on={extra.has(q.id)}
                   onClick={() =>
-                    setExtra((s) => {
-                      const n = new Set(s);
-                      if (n.has(q.id)) n.delete(q.id);
-                      else n.add(q.id);
-                      return n;
+                    setParams((p) => {
+                      const next = new Set(extra);
+                      if (next.has(q.id)) next.delete(q.id);
+                      else next.add(q.id);
+                      setOrDel(p, 'ex', next.size ? [...next].join(',') : null);
                     })
                   }
                 >
@@ -285,24 +390,108 @@ export default function RecipesPage() {
               ))}
             </div>
           </div>
-          {hasFamilyBans && <Switch checked={familyBans} onChange={setFamilyBans} label="Учитывать запреты семьи" />}
-          <Switch checked={onlyMyKitchen} onChange={setOnlyMyKitchen} label="Только для моей техники" hint="По настройкам кухни" />
+          {hasFamilyBans && <Switch checked={familyBans} onChange={(v) => setParams((p) => setOrDel(p, 'bans', v ? null : '0'))} label="Учитывать запреты семьи" />}
+          <Switch checked={onlyMyKitchen} onChange={(v) => setParams((p) => setOrDel(p, 'kitchen', v ? '1' : null))} label="Только для моей техники" hint="По настройкам кухни" />
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
             <span className="label">Сортировка</span>
             <div className="chips">
-              <Chip on={sort === 'name'} onClick={() => setSort('name')}>
+              <Chip on={sort === 'name'} onClick={() => setParams((p) => p.delete('sort'))}>
                 По названию
               </Chip>
-              <Chip on={sort === 'time'} onClick={() => setSort('time')}>
+              <Chip on={sort === 'time'} onClick={() => setParams((p) => p.set('sort', 'time'))}>
                 Быстрые сначала
               </Chip>
-              <Chip on={sort === 'kcal'} onClick={() => setSort('kcal')}>
+              <Chip on={sort === 'kcal'} onClick={() => setParams((p) => p.set('sort', 'kcal'))}>
                 Лёгкие сначала
               </Chip>
             </div>
           </div>
         </div>
       </Sheet>
+      {canWrite && record && addingRecipe && (
+        <AddToMenuSheet
+          recipe={addingRecipe}
+          record={record}
+          onClose={() => setAddingRecipe(null)}
+          onAdd={async (date, slot) => {
+            const slotMembers = (household?.settings.slot_members?.[slot] ?? record.menu.member_ids).filter((id) => record.menu.member_ids.includes(id));
+            const memberIds = slotMembers.length > 0 ? slotMembers : record.menu.member_ids;
+            try {
+              const saved = await gateway.applyOp(record.id, { op: 'add', date, slot, recipe_id: addingRecipe.id, member_ids: memberIds }, record.revision);
+              setRecord(saved);
+              toast(`«${addingRecipe.name}» добавлено в меню`, { tone: 'success' });
+              setAddingRecipe(null);
+            } catch (e) {
+              reportError(e);
+            }
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function AddToMenuSheet({
+  recipe,
+  record,
+  onClose,
+  onAdd,
+}: {
+  recipe: Recipe;
+  record: MenuRecord;
+  onClose: () => void;
+  onAdd: (date: string, slot: string) => Promise<void>;
+}) {
+  const { household } = useApp();
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
+  const dates = [...new Set(record.menu.meals.map((m) => m.date))];
+  const slots = record.menu.slots;
+  const [date, setDate] = useState(() => (dates.includes(today) ? today : (dates[0] ?? today)));
+  const [slot, setSlot] = useState(() => slots.find((s) => recipe.meal_types.includes(s)) ?? slots[0] ?? 'lunch');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await onAdd(date, slot);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`В меню: ${recipe.name}`}
+      footer={
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void submit()}>
+          {busy && <span className="spinner" />} Добавить в меню
+        </button>
+      }
+    >
+      <div className="stack">
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <span className="label">День</span>
+          <div className="chips">
+            {dates.map((d) => (
+              <Chip key={d} on={date === d} onClick={() => setDate(d)}>
+                {humanDate(d, today)}
+              </Chip>
+            ))}
+          </div>
+        </div>
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <span className="label">Приём пищи</span>
+          <div className="chips">
+            {slots.map((s) => (
+              <Chip key={s} on={slot === s} onClick={() => setSlot(s)}>
+                {SLOT_NAMES[s] ?? s}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Sheet>
   );
 }

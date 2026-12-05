@@ -5,7 +5,7 @@ import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { Banner, Loading, RecipeCover } from '../ui/kit';
+import { Banner, Chip, Loading, RecipeCover } from '../ui/kit';
 import { Illustration } from '../ui/illustrations';
 import { APP_NAME, STATIC_BUILD } from '../lib/config';
 import { addDaysIso, dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
@@ -137,10 +137,10 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
           </span>
           {canWrite && (
             <div className="row wrap">
-              <button className="btn small primary" onClick={() => void add(250)} aria-label="Добавить 250 мл воды">
+              <button type="button" className="btn small primary" onClick={() => void add(250)} aria-label="Добавить 250 мл воды">
                 +250 мл
               </button>
-              <button className="btn small" onClick={() => void add(500)} aria-label="Добавить 500 мл воды">
+              <button type="button" className="btn small" onClick={() => void add(500)} aria-label="Добавить 500 мл воды">
                 +500 мл
               </button>
             </div>
@@ -157,12 +157,14 @@ function Dashboard() {
   const { record, loading } = useCurrentMenu();
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const [report, setReport] = useState<MemberReport[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   useEffect(() => {
     if (record) gateway.getReport(record.id).then(setReport).catch(() => setReport(null));
   }, [record, gateway]);
   if (!household) return <Loading />;
   const members = household.members;
   const first = members[0] as Member;
+  const activeMember = members.find((m) => m.id === selectedId) ?? first;
   const menu = record?.menu;
   const inRange = menu ? menu.meals.some((m) => m.date === today) : false;
   const date = inRange ? today : (menu?.start_date ?? today);
@@ -172,7 +174,7 @@ function Dashboard() {
     const b = batches.get(batchId);
     return b ? (menu?.snapshot.recipes[b.recipe_id] ?? catalog.recipes[b.recipe_id]) : undefined;
   };
-  const day = memberToday(report, first.id, date);
+  const day = memberToday(report, activeMember.id, date);
   const cookToday = record ? (cookingPlan(record.menu, record.cooked_batches).find((d) => d.date === today)?.tasks.filter((t) => !t.cooked).length ?? 0) : 0;
   // «Скоро в меню» shows the whole next day of the menu, one card per meal.
   const nextDate = menu?.meals.find((m) => m.date > date)?.date ?? null;
@@ -186,10 +188,19 @@ function Dashboard() {
           <div className="eyebrow">{humanDate(date, today)}</div>
           <h1>Привет{greetName ? `, ${greetName}` : ''}!</h1>
         </div>
-        <button className="btn primary" onClick={() => navigate('/menu')}>
+        <button type="button" className="btn primary" onClick={() => navigate('/menu')}>
           <Icon name="calendar" size={18} /> Открыть меню
         </button>
       </header>
+      {members.length > 1 && (
+        <div className="chips" role="group" aria-label="Участник семьи">
+          {members.map((m) => (
+            <Chip key={m.id} on={activeMember.id === m.id} onClick={() => setSelectedId(m.id)}>
+              {m.name}
+            </Chip>
+          ))}
+        </div>
+      )}
       {ended && menu && (
         <Banner icon="calendar">
           <div className="grow">
@@ -211,7 +222,7 @@ function Dashboard() {
             </div>
             {day && (
               <div style={{ textAlign: 'right' }}>
-                <div className="muted small">{first.name}</div>
+                <div className="muted small">{activeMember.name}</div>
                 <div style={{ fontSize: 26, fontWeight: 750 }}>{kcal(day.totals.kcal.value)}</div>
               </div>
             )}
@@ -219,17 +230,31 @@ function Dashboard() {
           {loading ? null : menu ? (
             <div className="stack" style={{ marginTop: 16, ['--gap' as string]: '10px' }}>
               {meals.map((meal) => {
-                const r = meal.items[0] ? recipeOf(meal.items[0].batch_id) : undefined;
+                const forActive = meal.items.filter((i) => i.portions[activeMember.id] !== undefined);
+                const visible = forActive.length > 0 ? forActive : meal.items;
+                const firstItem = visible[0];
+                const r = firstItem ? recipeOf(firstItem.batch_id) : undefined;
+                const extraItems = visible.slice(1);
                 return (
-                  <Link key={meal.slot} to={r ? `/recipes/${r.id}` : '/menu'} className="row" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <div key={meal.slot} className="row" style={{ alignItems: 'baseline' }}>
                     <span className="badge" style={{ background: 'color-mix(in srgb, var(--hero-ink) 14%, transparent)', color: 'var(--hero-ink)', minWidth: 78, justifyContent: 'center' }}>
                       {SLOT_NAMES[meal.slot]}
                     </span>
-                    <span className="grow" style={{ fontWeight: 600 }}>
-                      {r ? r.name : 'нет подходящего блюда'}
-                      {meal.items.length > 1 ? ` и ещё ${meal.items.length - 1}` : ''}
-                    </span>
-                  </Link>
+                    <div className="grow stack" style={{ ['--gap' as string]: '4px' }}>
+                      <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
+                        {r ? r.name : 'нет подходящего блюда'}
+                      </Link>
+                      {extraItems.map((it) => {
+                        const er = recipeOf(it.batch_id);
+                        if (!er) return null;
+                        return (
+                          <Link key={it.id} to={`/recipes/${er.id}`} className="small" style={{ color: 'inherit', textDecoration: 'none', opacity: 0.9 }}>
+                            + {er.name}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -239,7 +264,7 @@ function Dashboard() {
             </Link>
           ) : null}
         </div>
-        <WaterQuick member={first} canWrite={canWrite} />
+        <WaterQuick member={activeMember} canWrite={canWrite} />
         <Link to="/shopping" className="card card-link span-2">
           <div className="feature" style={{ padding: 0 }}>
             <div className="ficon">
@@ -278,7 +303,9 @@ function Dashboard() {
             {menu.meals
               .filter((m) => m.date === nextDate)
               .map((meal) => {
-                const r = meal.items[0] ? recipeOf(meal.items[0].batch_id) : undefined;
+                const forActive = meal.items.filter((i) => i.portions[activeMember.id] !== undefined);
+                const chosen = forActive[0] ?? meal.items[0];
+                const r = chosen ? recipeOf(chosen.batch_id) : undefined;
                 if (!r) return null;
                 return (
                   <Link key={`${meal.date}-${meal.slot}`} to={`/recipes/${r.id}`} className="card card-link recipe-card">
