@@ -22,11 +22,12 @@ export default function PantryPage() {
   const [cleaningExpired, setCleaningExpired] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const soonDeadline = addDaysIso(today, 2);
+  const items = useMemo(() => data ?? [], [data]);
 
   const remove = async (item: PantryRecord) => {
     try {
       await gateway.deletePantry(item.id);
-      setData((prev) => (prev ?? []).filter((p) => p.id !== item.id));
+      setData(items.filter((p) => p.id !== item.id));
       toast(`${catalog.products[item.product_id]?.name ?? 'Продукт'} удалён`, {
         undo: async () => {
           const { id: _id, ...rest } = item;
@@ -49,7 +50,7 @@ export default function PantryPage() {
     setBusyId(item.id);
     try {
       const saved = await gateway.updatePantry(item.id, { qty: next });
-      setData((prev) => (prev ?? []).map((p) => (p.id === item.id ? saved : p)));
+      setData(items.map((p) => (p.id === item.id ? saved : p)));
     } catch (e) {
       reportError(e);
     } finally {
@@ -63,7 +64,7 @@ export default function PantryPage() {
     try {
       const ids = new Set(expiredList.map((e) => e.id));
       for (const e of expiredList) await gateway.deletePantry(e.id);
-      setData((prev) => (prev ?? []).filter((p) => !ids.has(p.id)));
+      setData(items.filter((p) => !ids.has(p.id)));
       toast(`Удалено просроченных: ${expiredList.length}`, {
         undo: async () => {
           for (const item of expiredList) {
@@ -81,7 +82,6 @@ export default function PantryPage() {
     }
   };
 
-  const items = data ?? [];
   const expiredItems = useMemo(() => items.filter((p) => p.expires !== null && p.expires < today), [items, today]);
   const expiringOrExpired = useMemo(() => items.filter((p) => p.expires !== null && p.expires <= soonDeadline), [items, soonDeadline]);
   const knownLocations = useMemo(() => {
