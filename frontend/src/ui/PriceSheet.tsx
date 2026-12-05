@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toBase } from '../engine';
 import type { Product } from '../engine';
-import type { NewPrice } from '../data/types';
+import type { NewPrice, OwnPrice } from '../data/types';
 import { loadChains } from '../data/geo';
 import { unitPriceLabel } from '../lib/format';
 import { useApp, useLoad } from '../state/app';
@@ -13,11 +13,13 @@ const PRICE_UNITS: Record<NewPrice['package_unit'], string> = { g: 'г', kg: 'к
 /** Modal sheet for recording or updating a household price for a single product. */
 export function PriceSheet({
   productId,
+  initialPrice = null,
   chainName,
   onClose,
   onSaved,
 }: {
   productId: string | null;
+  initialPrice?: OwnPrice | null;
   chainName?: string | null;
   onClose: () => void;
   onSaved: (shared: boolean) => void;
@@ -31,20 +33,24 @@ export function PriceSheet({
     return chainsLoad.data?.find((c) => c.id === household.store_chain_id)?.name ?? null;
   }, [chainName, chainsLoad.data, household?.store_chain_id]);
 
-  const [product, setProduct] = useState<Product | null>(productId ? (catalog.products[productId] ?? null) : null);
-  const [price, setPrice] = useState<number | null>(null);
-  const [size, setSize] = useState<number | null>(null);
-  const [unit, setUnit] = useState<NewPrice['package_unit']>('g');
-  const [kind, setKind] = useState<'manual' | 'receipt'>('manual');
-  const [loose, setLoose] = useState(false);
+  const startProductId = initialPrice?.product_id ?? productId;
+  const [product, setProduct] = useState<Product | null>(startProductId ? (catalog.products[startProductId] ?? null) : null);
+  const [price, setPrice] = useState<number | null>(initialPrice ? Math.round(initialPrice.price_kop) / 100 : null);
+  const [size, setSize] = useState<number | null>(initialPrice ? initialPrice.package_size : null);
+  const [unit, setUnit] = useState<NewPrice['package_unit']>(initialPrice ? initialPrice.package_unit : 'g');
+  const [kind, setKind] = useState<'manual' | 'receipt'>(initialPrice?.kind === 'receipt' ? 'receipt' : 'manual');
+  const [loose, setLoose] = useState(Boolean(initialPrice?.loose));
   // A price is either for the chosen chain or for any shop; nothing is tied to a chain silently.
-  const [scope, setScope] = useState<'chain' | 'any'>(household?.store_chain_id ? 'chain' : 'any');
+  const [scope, setScope] = useState<'chain' | 'any'>(
+    initialPrice ? (initialPrice.chain_id ? 'chain' : 'any') : (household?.store_chain_id ? 'chain' : 'any'),
+  );
   useEffect(() => {
     if (product) {
+      if (initialPrice && product.id === initialPrice.product_id) return;
       setUnit(product.package?.unit ?? (product.base_unit === 'ml' ? 'ml' : product.base_unit === 'pcs' ? 'pcs' : 'g'));
       setSize(product.package ? product.package.size : null);
     }
-  }, [product]);
+  }, [product, initialPrice]);
   const priceBad = price !== null && !(Number.isFinite(price) && price >= 0.01 && price <= 100000);
   const sizeBad = size !== null && !(Number.isFinite(size) && size > 0 && size <= 100000);
   // Only units the product converts to: a price «за шт.» for flour would never reach the list.
@@ -57,13 +63,16 @@ export function PriceSheet({
     try {
       const chain_id = scope === 'chain' ? (household?.store_chain_id ?? null) : null;
       const r = await gateway.addPrices([{ product_id: product.id, price_kop: Math.round(price * 100), package_size: size, package_unit: unit, kind, chain_id, loose }]);
+      if (initialPrice) {
+        await gateway.deletePrice(initialPrice.id);
+      }
       onSaved(r.shared > 0);
     } catch (e) {
       reportError(e);
     }
   };
   return (
-    <Sheet open onClose={onClose} title="Цена продукта" footer={<button type="button" className="btn primary" disabled={!valid} onClick={() => void save()}>Сохранить</button>}>
+    <Sheet open onClose={onClose} title={initialPrice ? 'Изменить цену' : 'Цена продукта'} footer={<button type="button" className="btn primary" disabled={!valid} onClick={() => void save()}>Сохранить</button>}>
       <form
         className="stack"
         onSubmit={(e) => {
