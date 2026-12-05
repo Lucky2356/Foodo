@@ -337,6 +337,30 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByText('Подряд: 2 дня')).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('recipe checklist, add missing to shopping, similar dishes & menu rename work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    await page.goto('./#/menu/history');
+    await expect(page.getByRole('heading', { level: 1, name: 'История и избранные меню' })).toBeVisible();
+    await page.getByRole('button', { name: /^Переименовать меню:/ }).first().click();
+    const renameDlg = page.getByRole('dialog');
+    await renameDlg.getByLabel('Название меню').fill('Тестовая неделя');
+    await renameDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText('Тестовая неделя')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/recipes/borshch-s-govyadinoy');
+    await page.locator('.ing-check-row input[type="checkbox"]').first().click();
+    await expect(page.getByText(/^Собрано 1\//)).toBeVisible();
+    await page.locator('.step-btn').first().click();
+    await expect(page.getByText(/^Шагов: 1\//)).toBeVisible();
+    await page.getByRole('button', { name: /^Недостающее в покупки/ }).click();
+    await expect(page.getByText(/Добавлено в покупки:/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Похожие блюда' })).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
