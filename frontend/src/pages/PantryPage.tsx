@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { availableDisplayUnits, cleanQty, toBase, UNIT_NAMES } from '../engine';
 import type { Product, RecipeUnit } from '../engine';
 import { useApp, useLoad } from '../state/app';
@@ -7,20 +7,26 @@ import { Icon } from '../ui/icons';
 import { Banner, Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet } from '../ui/kit';
 import { ProductPicker } from '../ui/ProductPicker';
 import { addDaysIso, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
-import { quantity } from '../lib/format';
+import { plural, quantity } from '../lib/format';
+import { normalizeSearch, quickAdjustPantryQty } from '../lib/shopping';
 
-const LOCATIONS = ['Холодильник', 'Морозилка', 'Кладовая'];
+const LOCATIONS = ['Холодильник', 'Морозилка', 'Кладовая', 'Куплено'];
 
 export default function PantryPage() {
   const { gateway, catalog, reportError, toast, household, canWrite } = useApp();
   const { data, loading, error, reload, setData } = useLoad(() => gateway.listPantry(), [gateway]);
   const [editing, setEditing] = useState<PantryRecord | 'new' | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'expiring'>('all');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [cleaningExpired, setCleaningExpired] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
+  const soonDeadline = addDaysIso(today, 2);
 
   const remove = async (item: PantryRecord) => {
     try {
       await gateway.deletePantry(item.id);
-      setData((data ?? []).filter((p) => p.id !== item.id));
+      setData((prev) => (prev ?? []).filter((p) => p.id !== item.id));
       toast(`${catalog.products[item.product_id]?.name ?? 'Продукт'} удалён`, {
         undo: async () => {
           const { id: _id, ...rest } = item;
@@ -33,14 +39,88 @@ export default function PantryPage() {
     }
   };
 
+  const stepQty = async (item: PantryRecord, delta: 1 | -1) => {
+    if (!canWrite || busyId === item.id) return;
+    const next = quickAdjustPantryQty(item.qty, item.unit, delta);
+    if (next === 0) {
+      await remove(item);
+      return;
+    }
+    setBusyId(item.id);
+    try {
+      const saved = await gateway.updatePantry(item.id, { qty: next });
+      setData((prev) => (prev ?? []).map((p) => (p.id === item.id ? saved : p)));
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const removeExpired = async (expiredList: PantryRecord[]) => {
+    if (!canWrite || expiredList.length === 0 || cleaningExpired) return;
+    setCleaningExpired(true);
+    try {
+      const ids = new Set(expiredList.map((e) => e.id));
+      for (const e of expiredList) await gateway.deletePantry(e.id);
+      setData((prev) => (prev ?? []).filter((p) => !ids.has(p.id)));
+      toast(`Удалено просроченных: ${expiredList.length}`, {
+        undo: async () => {
+          for (const item of expiredList) {
+            const { id: _id, ...rest } = item;
+            await gateway.addPantry(rest);
+          }
+          reload();
+        },
+      });
+    } catch (e) {
+      reportError(e);
+      reload();
+    } finally {
+      setCleaningExpired(false);
+    }
+  };
+
+  const items = data ?? [];
+  const expiredItems = useMemo(() => items.filter((p) => p.expires !== null && p.expires < today), [items, today]);
+  const expiringOrExpired = useMemo(() => items.filter((p) => p.expires !== null && p.expires <= soonDeadline), [items, soonDeadline]);
+  const knownLocations = useMemo(() => {
+    const out = [...LOCATIONS];
+    for (const p of items) {
+      if (p.location && !out.includes(p.location)) out.push(p.location);
+    }
+    return out;
+  }, [items]);
+
+  const q = normalizeSearch(query);
+  const shown = useMemo(() => {
+    return items.filter((p) => {
+      if (filter === 'expiring' && !(p.expires !== null && p.expires <= soonDeadline)) return false;
+      if (q) {
+        const name = catalog.products[p.product_id]?.name ?? p.product_id;
+        if (!normalizeSearch(name).includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, filter, soonDeadline, q, catalog.products]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, PantryRecord[]>();
+    for (const p of shown) {
+      const key = p.location || 'Без места';
+      map.set(key, [...(map.get(key) ?? []), p]);
+    }
+    const order = (loc: string) => {
+      if (loc === 'Без места') return LOCATIONS.length + 100;
+      const idx = LOCATIONS.indexOf(loc);
+      return idx >= 0 ? idx : LOCATIONS.length;
+    };
+    return [...map.entries()].sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b, 'ru'));
+  }, [shown]);
+
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  const items = data ?? [];
-  const groups = new Map<string, PantryRecord[]>();
-  for (const p of items) {
-    const key = p.location || 'Без места';
-    groups.set(key, [...(groups.get(key) ?? []), p]);
-  }
+
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '14px' }}>
       <PageHead
@@ -49,7 +129,7 @@ export default function PantryPage() {
         subtitle="Учитываются в списке покупок по датам готовки, если срок годности не истёк."
         actions={
           canWrite ? (
-            <button className="btn primary" onClick={() => setEditing('new')}>
+            <button type="button" className="btn primary" onClick={() => setEditing('new')}>
               <Icon name="plus" size={18} /> Добавить
             </button>
           ) : undefined
@@ -60,59 +140,150 @@ export default function PantryPage() {
           Доступ «только просмотр»: добавлять и менять остатки могут редактор и владелец семьи.
         </Banner>
       )}
+      {expiredItems.length > 0 && (
+        <Banner tone="warn" icon="warn">
+          Просрочено: {expiredItems.length} {plural(expiredItems.length, 'позиция', 'позиции', 'позиций')}.{' '}
+          {canWrite && (
+            <button type="button" className="btn small" disabled={cleaningExpired} onClick={() => void removeExpired(expiredItems)}>
+              Убрать просроченное
+            </button>
+          )}
+        </Banner>
+      )}
+      {items.length > 0 && (
+        <div className="stack" style={{ ['--gap' as string]: '10px' }}>
+          <search>
+            <div className="search">
+              <Icon name="search" size={18} />
+              <input
+                type="search"
+                className="input"
+                placeholder="Найти в остатках…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Поиск по остаткам"
+              />
+              {query && (
+                <button type="button" className="icon-btn small search-clear" onClick={() => setQuery('')} aria-label="Очистить поиск">
+                  <Icon name="close" size={16} />
+                </button>
+              )}
+            </div>
+          </search>
+          <div className="chips" role="group" aria-label="Фильтр остатков">
+            <button type="button" className="chip" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+              Все ({items.length})
+            </button>
+            <button type="button" className="chip" aria-pressed={filter === 'expiring'} onClick={() => setFilter('expiring')}>
+              Истекает и просрочено ({expiringOrExpired.length})
+            </button>
+          </div>
+        </div>
+      )}
       {items.length === 0 ? (
         <Empty
           icon="box"
           title="Пока пусто"
-          action={canWrite ? <button className="btn primary" onClick={() => setEditing('new')}>Добавить продукт</button> : undefined}
+          action={canWrite ? <button type="button" className="btn primary" onClick={() => setEditing('new')}>Добавить продукт</button> : undefined}
         >
           {canWrite ? 'Добавьте то, что лежит в холодильнике и кладовой, — Foodo вычтет это из покупок.' : 'Записей об остатках пока нет.'}
         </Empty>
+      ) : groups.length === 0 ? (
+        <div className="card soft stack" style={{ alignItems: 'flex-start' }}>
+          <p className="small muted" style={{ margin: 0 }}>
+            {q ? `По запросу «${query.trim()}» ничего не найдено.` : 'Нет продуктов с истекающим или истёкшим сроком.'}
+          </p>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => {
+              setQuery('');
+              setFilter('all');
+            }}
+          >
+            Показать все остатки
+          </button>
+        </div>
       ) : (
-        [...groups.entries()].map(([loc, list]) => (
+        groups.map(([loc, list]) => (
           <section key={loc}>
-            <h2 className="shop-dept">{loc}</h2>
-            {list.map((p) => {
-              const product = catalog.products[p.product_id];
-              const expired = p.expires !== null && p.expires < today;
-              const soon = !expired && p.expires !== null && p.expires <= addDaysIso(today, 2);
-              const details = (
-                <>
-                  <div style={{ fontWeight: 650 }}>{product?.name ?? p.product_id}</div>
-                  <div className="small muted">
-                    {quantity(p.qty, p.unit)}
-                    {p.expires && ` · до ${dayMonth(p.expires)}`}
-                    {expired && <span className="badge orange" style={{ marginLeft: 6 }}>просрочено</span>}
-                    {soon && <span className="badge yellow" style={{ marginLeft: 6 }}>скоро истекает</span>}
+            <h2 className="shop-dept">
+              {loc} <span className="shop-count">{list.length}</span>
+            </h2>
+            <div className="shop-group">
+              {list.map((p) => {
+                const product = catalog.products[p.product_id];
+                const name = product?.name ?? p.product_id;
+                const expired = p.expires !== null && p.expires < today;
+                const soon = !expired && p.expires !== null && p.expires <= soonDeadline;
+                const details = (
+                  <>
+                    <div style={{ fontWeight: 650 }}>{name}</div>
+                    <div className="small muted">
+                      {quantity(p.qty, p.unit)}
+                      {p.expires && ` · до ${dayMonth(p.expires)}`}
+                      {expired && <span className="badge orange" style={{ marginLeft: 6 }}>просрочено</span>}
+                      {soon && <span className="badge yellow" style={{ marginLeft: 6 }}>скоро истекает</span>}
+                    </div>
+                  </>
+                );
+                return (
+                  <div key={p.id} className="shop-line pantry-line">
+                    <span className="ficon" style={{ width: 36, height: 36, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--surface-2)' }}>
+                      <Icon name="box" size={18} />
+                    </span>
+                    {canWrite ? (
+                      <button type="button" onClick={() => setEditing(p)} style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}>
+                        {details}
+                      </button>
+                    ) : (
+                      <div style={{ minWidth: 0 }}>{details}</div>
+                    )}
+                    {canWrite && (
+                      <div className="pantry-actions">
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          disabled={busyId === p.id}
+                          onClick={() => void stepQty(p, -1)}
+                          aria-label={`Уменьшить количество: ${name}`}
+                          title="Уменьшить количество"
+                        >
+                          <Icon name="minus" size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          disabled={busyId === p.id}
+                          onClick={() => void stepQty(p, 1)}
+                          aria-label={`Увеличить количество: ${name}`}
+                          title="Увеличить количество"
+                        >
+                          <Icon name="plus" size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          disabled={busyId === p.id}
+                          onClick={() => void remove(p)}
+                          aria-label={`Удалить: ${name}`}
+                          title="Удалить"
+                        >
+                          <Icon name="trash" size={18} />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </>
-              );
-              return (
-                <div key={p.id} className="shop-line">
-                  <span className="ficon" style={{ width: 36, height: 36, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--surface-2)' }}>
-                    <Icon name="box" size={18} />
-                  </span>
-                  {canWrite ? (
-                    <button onClick={() => setEditing(p)} style={{ textAlign: 'left', border: 0, background: 'none', padding: 0, cursor: 'pointer', minWidth: 0 }}>
-                      {details}
-                    </button>
-                  ) : (
-                    <div style={{ minWidth: 0 }}>{details}</div>
-                  )}
-                  {canWrite && (
-                    <button className="icon-btn small" onClick={() => void remove(p)} aria-label={`Удалить: ${product?.name}`}>
-                      <Icon name="trash" size={18} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </section>
         ))
       )}
       {canWrite && editing && (
         <PantrySheet
           item={editing === 'new' ? null : editing}
+          locations={knownLocations}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -124,7 +295,7 @@ export default function PantryPage() {
   );
 }
 
-function PantrySheet({ item, onClose, onSaved }: { item: PantryRecord | null; onClose: () => void; onSaved: () => void }) {
+function PantrySheet({ item, locations, onClose, onSaved }: { item: PantryRecord | null; locations: string[]; onClose: () => void; onSaved: () => void }) {
   const { gateway, catalog, reportError, toast } = useApp();
   const [productId, setProductId] = useState<string | null>(item?.product_id ?? null);
   const product: Product | undefined = productId ? catalog.products[productId] : undefined;
@@ -139,10 +310,11 @@ function PantrySheet({ item, onClose, onSaved }: { item: PantryRecord | null; on
   const baseQty = product && amount !== null && Number.isFinite(amount) && amount > 0 ? toBase(product, amount, chosen) : null;
   const amountBad = amount !== null && (baseQty === null || baseQty > 1_000_000);
   const valid = product && baseQty !== null && !amountBad;
+  const trimmedLocation = location.trim().slice(0, 60);
   const save = async () => {
     if (!product || baseQty === null) return;
     try {
-      const body = { product_id: product.id, qty: cleanQty(baseQty), unit: product.base_unit, location, expires: expires || null };
+      const body = { product_id: product.id, qty: cleanQty(baseQty), unit: product.base_unit, location: trimmedLocation || 'Холодильник', expires: expires || null };
       if (item) await gateway.updatePantry(item.id, body);
       else await gateway.addPantry(body);
       toast('Сохранено', { tone: 'success' });
@@ -157,13 +329,21 @@ function PantrySheet({ item, onClose, onSaved }: { item: PantryRecord | null; on
       onClose={onClose}
       title={item ? 'Изменить остаток' : 'Добавить продукт'}
       footer={
-        <button className="btn primary" disabled={!valid} onClick={() => void save()}>
+        <button type="button" className="btn primary" disabled={!valid} onClick={() => void save()}>
           Сохранить
         </button>
       }
     >
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (valid) void save(); }}>
-        {!item && <ProductPicker value={productId} onChange={(p) => setProductId(p.id)} />}
+        {!item && (
+          <ProductPicker
+            value={productId}
+            onChange={(p) => {
+              setProductId(p.id);
+              setUnit(p.base_unit);
+            }}
+          />
+        )}
         {product && (
           <div className="row wrap" style={{ alignItems: 'flex-end' }}>
             <Field label="Количество" hint="Как покупали: с кожурой и упаковкой" error={amountBad ? 'Число больше нуля.' : undefined}>
@@ -180,12 +360,23 @@ function PantrySheet({ item, onClose, onSaved }: { item: PantryRecord | null; on
             </Field>
           </div>
         )}
-        <div className="chips" role="group" aria-label="Где хранится">
-          {LOCATIONS.map((l) => (
-            <button type="button" key={l} className="chip" aria-pressed={location === l} onClick={() => setLocation(l)}>
-              {l}
-            </button>
-          ))}
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <span className="label">Где хранится</span>
+          <div className="chips" role="group" aria-label="Где хранится">
+            {locations.map((l) => (
+              <button type="button" key={l} className="chip" aria-pressed={trimmedLocation === l} onClick={() => setLocation(l)}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <input
+            className="input"
+            maxLength={60}
+            aria-label="Своё место хранения"
+            placeholder="Или введите своё: Балкон, Погреб…"
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+          />
         </div>
         <Field label="Годен до (необязательно)">
           <input className="input" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
