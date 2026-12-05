@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './state/app';
@@ -145,6 +145,15 @@ function Shell() {
   const { needRefresh, update } = usePwaUpdate();
   const { canInstall, install, dismiss } = usePwaInstall();
   const { pathname } = useLocation();
+  const [showTop, setShowTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 420);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   // The questionnaire is a focused flow: no tab bar under its own Back / Next bar.
   const focus = pathname === '/start';
   return (
@@ -305,6 +314,19 @@ function Shell() {
             </NavLink>
           ))}
         </nav>
+      )}
+      {showTop && !focus && (
+        <button
+          type="button"
+          className="scroll-top-btn"
+          aria-label="Наверх"
+          title="Наверх"
+          onClick={() => window.scrollTo({ top: 0, behavior: document.documentElement.dataset.motion === 'reduce' ? 'auto' : 'smooth' })}
+        >
+          <span style={{ display: 'inline-flex', transform: 'rotate(180deg)' }}>
+            <Icon name="down" size={20} />
+          </span>
+        </button>
       )}
       <Toasts />
     </div>
