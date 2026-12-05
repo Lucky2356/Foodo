@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { catalog } from '../../engine/__tests__/helpers';
+import {
+  FALLBACK_DEPARTMENT,
+  HOUSEHOLD_DEPARTMENT,
+  guessDepartment,
+  normalizeSearch,
+  pantryStepAmount,
+  quickAdjustPantryQty,
+  shoppingDepartments,
+} from '../shopping';
+
+describe('shopping helpers', () => {
+  const cat = catalog();
+
+  it('normalizes search text case-insensitively and folds ё to е', () => {
+    expect(normalizeSearch('  Свёкла красная  ')).toBe('свекла красная');
+  });
+
+  it('guesses store department from catalog product names and household keywords', () => {
+    expect(guessDepartment('хлеб бородинский', cat)).toBe('Хлеб');
+    expect(guessDepartment('бородинский хлеб', cat)).toBe('Хлеб');
+    expect(guessDepartment('молоко 2,5%', cat)).toBe('Молочные продукты и яйца');
+    expect(guessDepartment('яблоки зеленые', cat)).toBe('Овощи и фрукты');
+    expect(guessDepartment('Бумажные салфетки', cat)).toBe(HOUSEHOLD_DEPARTMENT);
+    expect(guessDepartment('Непонятная редкость 123', cat)).toBe(FALLBACK_DEPARTMENT);
+    expect(guessDepartment('   ', cat)).toBe(FALLBACK_DEPARTMENT);
+  });
+
+  it('builds an ordered, deduplicated list of departments keeping Другое last', () => {
+    const list = shoppingDepartments(cat, ['Хлеб', 'Спецтовары']);
+    expect(list[0]).toBe(cat.reference.departments[0]);
+    expect(list).toContain(HOUSEHOLD_DEPARTMENT);
+    expect(list).toContain('Спецтовары');
+    expect(list[list.length - 1]).toBe(FALLBACK_DEPARTMENT);
+    expect(new Set(list).size).toBe(list.length);
+  });
+
+  it('steps pantry quantities cleanly and signals removal at or below zero', () => {
+    expect(pantryStepAmount(2, 'pcs')).toBe(1);
+    expect(pantryStepAmount(1200, 'g')).toBe(250);
+    expect(pantryStepAmount(500, 'ml')).toBe(100);
+    expect(pantryStepAmount(80, 'g')).toBe(25);
+    expect(pantryStepAmount(30, 'g')).toBe(10);
+
+    expect(quickAdjustPantryQty(2, 'pcs', 1)).toBe(3);
+    expect(quickAdjustPantryQty(1, 'pcs', -1)).toBe(0);
+    expect(quickAdjustPantryQty(500, 'g', -1)).toBe(400);
+    expect(quickAdjustPantryQty(10, 'g', -1)).toBe(0);
+  });
+});

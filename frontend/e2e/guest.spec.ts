@@ -350,4 +350,55 @@ test.describe('published prices', () => {
     await page.getByRole('dialog').getByRole('button', { name: /^Казань/ }).first().click();
     await expect(page.getByRole('dialog').getByText('Казань, Республика Татарстан')).toBeVisible();
   });
+
+  test('shopping search, manual department, inline price & pantry quick steppers work at 360 px', async ({ page }) => {
+    await page.route('**/data/prices/**', (route) => route.fulfill({ status: 404, body: '' }));
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    await page.goto('./#/shopping');
+    await page.getByLabel('Добавить свою строку').fill('Бумажные салфетки');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(page.locator('summary.shop-dept-summary', { hasText: 'Хозтовары' })).toBeVisible();
+    await expect(page.getByText('Бумажные салфетки')).toBeVisible();
+
+    await page.getByLabel('Поиск по списку покупок').fill('салфет');
+    await expect(page.getByText('Бумажные салфетки')).toBeVisible();
+    await page.getByRole('button', { name: 'Очистить поиск' }).click();
+
+    await page.getByRole('button', { name: 'Свернуть отделы' }).click();
+    await expect(page.getByRole('button', { name: 'Развернуть отделы' })).toBeVisible();
+    await page.getByRole('button', { name: 'Развернуть отделы' }).click();
+
+    await page.getByRole('button', { name: 'Ввести цену' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Цена, ₽').fill('120');
+    const sizeField = dlg.getByLabel(/Размер упаковки|Цена за/);
+    if (!(await sizeField.inputValue())) await sizeField.fill('1000');
+    await dlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText('На кассе (упаковки)')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const pantryDlg = page.getByRole('dialog');
+    const picker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await picker.click();
+    await picker.fill('Молоко');
+    await pantryDlg.getByRole('option', { name: /Молоко/ }).first().click();
+    await pantryDlg.getByLabel('Количество').fill('500');
+    await pantryDlg.getByLabel('Годен до (необязательно)').fill('2020-01-01');
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    await expect(page.getByText(/Просрочено: 1/)).toBeVisible();
+    await page.getByRole('button', { name: /^Увеличить количество:/ }).first().click();
+    await expect(page.getByText(/600\s*мл|0,6\s*л/)).toBeVisible();
+    await page.getByRole('button', { name: /Истекает и просрочено/ }).click();
+    await expect(page.locator('.pantry-line')).toHaveCount(1);
+    await page.getByLabel('Поиск по остаткам').fill('молок');
+    await expect(page.locator('.pantry-line')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Убрать просроченное' }).click();
+    await expect(page.getByRole('heading', { name: 'Пока пусто' })).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
