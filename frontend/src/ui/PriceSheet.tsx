@@ -3,6 +3,7 @@ import { toBase } from '../engine';
 import type { Product } from '../engine';
 import type { NewPrice } from '../data/types';
 import { loadChains } from '../data/geo';
+import { unitPriceLabel } from '../lib/format';
 import { useApp, useLoad } from '../state/app';
 import { Field, NumberInput, Segmented, Sheet } from './kit';
 import { ProductPicker } from './ProductPicker';
@@ -50,6 +51,7 @@ export function PriceSheet({
   const units = (Object.keys(PRICE_UNITS) as NewPrice['package_unit'][]).filter((u) => !product || toBase(product, 1, u) !== null);
   const unitBad = product !== null && !units.includes(unit);
   const valid = product && price !== null && size !== null && !priceBad && !sizeBad && !unitBad;
+  const unitPreview = !priceBad && !sizeBad ? unitPriceLabel(price, size, unit) : null;
   const save = async () => {
     if (!product || price === null || size === null) return;
     try {
@@ -88,6 +90,11 @@ export function PriceSheet({
             </select>
           </Field>
         </div>
+        {unitPreview && (
+          <p className="muted small" aria-live="polite" style={{ margin: 0 }}>
+            {unitPreview}
+          </p>
+        )}
         <Segmented
           label="Как продаётся"
           value={loose ? 'loose' : 'package'}
