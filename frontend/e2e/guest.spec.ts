@@ -548,7 +548,7 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page).toHaveURL(/#\/settings\/food$/);
     await tabs.getByRole('link', { name: 'Покупки и цены' }).click();
     await expect(page).toHaveURL(/#\/settings\/shopping$/);
-    await page.getByRole('group', { name: 'Быстрый выбор бюджета' }).getByRole('button', { name: '5 000 ₽' }).click();
+    await page.getByRole('group', { name: 'Быстрый выбор бюджета' }).getByRole('button', { name: /^5[\s\u00a0]000 ₽$/ }).click();
     await expect(page.getByLabel('Сколько готовы потратить на всё меню, ₽')).toHaveValue('5000');
 
     await page.getByRole('button', { name: 'Цена', exact: true }).click();
