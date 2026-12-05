@@ -431,7 +431,7 @@ progress.macro-bar::-moz-progress-bar {
   background: #ffa42b;
 }
 
-/* ===== Stage F: Period nutrition, backup stats & PWA install ============== */
+/* ===== Stage F & Wave 2: Period nutrition, backup stats, mise-en-place ==== */
 
 .period-bars {
   display: grid;
@@ -501,4 +501,70 @@ progress.macro-bar::-moz-progress-bar {
 
 .install-card {
   border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+}
+
+.week-day-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.week-day-btn:hover {
+  background: var(--surface-2);
+  color: var(--primary);
+}
+
+.mise-en-place > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mise-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.mise-row {
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.scroll-top-btn {
+  position: fixed;
+  right: 16px;
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  z-index: 35;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--text);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 16%);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.scroll-top-btn:hover {
+  background: var(--surface-2);
+  transform: translateY(-2px);
+}
+
+@media (min-width: 960px) {
+  .scroll-top-btn {
+    bottom: 24px;
+    right: 24px;
+  }
 }
