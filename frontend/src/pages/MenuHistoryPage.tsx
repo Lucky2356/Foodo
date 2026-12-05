@@ -4,7 +4,7 @@ import type { MenuSummary } from '../data/types';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
 import { Banner, Chip, Empty, ErrorBox, Loading, PageHead, Sheet } from '../ui/kit';
-import { addDaysIso, dayMonth } from '../lib/dates';
+import { addDaysIso, dateRange, dayMonth } from '../lib/dates';
 import { plural } from '../lib/format';
 import { normalizeSearch } from '../lib/shopping';
 
@@ -75,6 +75,7 @@ export default function MenuHistoryPage() {
 
   const row = (m: MenuSummary) => {
     const label = titleOf(m);
+    const range = dateRange(m.start_date, addDaysIso(m.start_date, m.days - 1));
     return (
       <div key={m.id} className="card row">
         <button
@@ -87,7 +88,7 @@ export default function MenuHistoryPage() {
         >
           <strong>{label}</strong>
           <span className="muted small" style={{ display: 'block' }}>
-            {m.days} {plural(m.days, 'день', 'дня', 'дней')} · изменено {new Date(m.updated_at).toLocaleDateString('ru-RU')}
+            {range} · {m.days} {plural(m.days, 'день', 'дня', 'дней')} · изменено {new Date(m.updated_at).toLocaleDateString('ru-RU')}
             {m.id === currentMenuId ? ' · открыто сейчас' : ''}
           </span>
         </button>
@@ -130,7 +131,17 @@ export default function MenuHistoryPage() {
 
   return (
     <div className="stack">
-      <PageHead eyebrow="Меню" title="История и избранные меню" />
+      <PageHead
+        eyebrow="Меню"
+        title="История и избранные меню"
+        actions={
+          canWrite ? (
+            <Link className="btn primary small" to="/menu?new=1">
+              <Icon name="sparkle" size={16} /> Новое меню
+            </Link>
+          ) : undefined
+        }
+      />
       {!canWrite && (
         <Banner icon="info">
           Доступ «только просмотр»: выбирать избранные меню и удалять историю могут редактор и владелец семьи.
@@ -138,15 +149,23 @@ export default function MenuHistoryPage() {
       )}
       {menus.length > 0 && (
         <search className="row wrap" style={{ ['--gap' as string]: '10px' }}>
-          <input
-            type="search"
-            className="input grow"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск по истории меню"
-            aria-label="Поиск по истории меню"
-            autoComplete="off"
-          />
+          <div className="search grow">
+            <Icon name="search" size={18} />
+            <input
+              type="search"
+              className="input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Поиск по истории меню"
+              aria-label="Поиск по истории меню"
+              autoComplete="off"
+            />
+            {query && (
+              <button type="button" className="icon-btn small search-clear" onClick={() => setQuery('')} aria-label="Очистить поиск">
+                <Icon name="close" size={16} />
+              </button>
+            )}
+          </div>
           <Chip on={onlyFav} onClick={() => setOnlyFav((v) => !v)}>
             Избранные ({menus.filter((m) => m.is_favorite).length})
           </Chip>
