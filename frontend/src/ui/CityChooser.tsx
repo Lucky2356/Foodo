@@ -6,6 +6,8 @@ import { useApp } from '../state/app';
 import { Icon } from './icons';
 import { Chip } from './kit';
 
+const POPULAR_CITY_NAMES = ['Москва', 'Санкт-Петербург', 'Казань', 'Екатеринбург', 'Новосибирск'] as const;
+
 /**
  * City and store choice, used by the questionnaire and the settings. The location is resolved on the
  * device against the bundled city list; only the chosen city and chain ids are stored.
@@ -31,6 +33,14 @@ export function CityChooser({
     void loadChains().then(setChains);
   }, []);
   const city = useMemo(() => cities.find((c) => c.id === cityId) ?? null, [cities, cityId]);
+  const popularCities = useMemo(
+    () =>
+      POPULAR_CITY_NAMES
+        .map((name) => cities.find((c) => c.name === name))
+        .filter((c): c is City => Boolean(c)),
+    [cities],
+  );
+  const cityMatches = useMemo(() => (query ? searchCities(cities, query, 12) : []), [cities, query]);
   const available = city ? chainsForCity(chains, city) : [];
   const detect = async () => {
     setDetecting(true);
@@ -63,24 +73,41 @@ export function CityChooser({
         <span className="visually-hidden">Найти город</span>
         <Icon name="search" size={18} />
         <input className="input" placeholder={NATIVE_BUILD ? 'Найдите город' : 'Или найдите город вручную'} value={query} onChange={(e) => setQuery(e.target.value)} />
+        {query && (
+          <button type="button" className="icon-btn small search-clear" onClick={() => setQuery('')} aria-label="Очистить поиск города">
+            <Icon name="close" size={16} />
+          </button>
+        )}
       </label>
-      {query && (
-        <div className="chips">
-          {searchCities(cities, query, 12).map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className="chip"
-              onClick={() => {
-                setQuery('');
-                void onCity(c);
-              }}
-            >
-              {c.name} <span className="faint small">{c.region}</span>
+      {!query && !city && popularCities.length > 0 && (
+        <div className="chips" role="group" aria-label="Популярные города">
+          {popularCities.map((c) => (
+            <button key={c.id} type="button" className="chip" onClick={() => void onCity(c)}>
+              {c.name}
             </button>
           ))}
         </div>
       )}
+      {query &&
+        (cityMatches.length > 0 ? (
+          <div className="chips">
+            {cityMatches.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setQuery('');
+                  void onCity(c);
+                }}
+              >
+                {c.name} <span className="faint small">{c.region}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="muted small">Города с таким названием не нашлось.</p>
+        ))}
       <p className="muted tiny">
         {NATIVE_BUILD
           ? 'Выберите город из встроенного списка, чтобы видеть местные цены; выбор хранится только на этом устройстве.'

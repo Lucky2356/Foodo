@@ -199,150 +199,173 @@ progress.macro-bar::-moz-progress-bar {
   color: var(--primary-ink, #fff);
 }
 
-.habit-day:disabled {
-  cursor: default;
-  opacity: 0.75;
+/* ===== Stage D: Checklists, History, Recipes & Similarity ================= */
+
+.ing-check-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
 }
 
-/* ===== Stage D: Recipe checklist, pantry badges & step timers ============= */
+.ing-check-row:hover {
+  background: var(--surface-2);
+}
 
-.ing-check-row.done .ing-name {
+.ing-check-row.checked span {
   text-decoration: line-through;
   color: var(--muted);
 }
 
-.ing-pantry-badge {
-  margin-left: 6px;
-  vertical-align: middle;
+.step-row-view {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.step-row-view.done {
+  background: var(--surface-2);
+  opacity: 0.72;
+}
+
+.step-row-view.done p {
+  text-decoration: line-through;
 }
 
 .step-btn {
-  display: block;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.step-btn:hover {
-  color: var(--primary);
-}
-
-.steps li.done::before {
-  background: var(--ok-soft);
-  color: var(--ok-ink);
-}
-
-.steps li.done .step-btn {
-  text-decoration: line-through;
-  color: var(--muted);
-}
-
-.chip.small.step-timer-chip {
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 13px;
-}
-
-/* ===== Stage E: Home widgets, wizard rail & look/accessibility ============ */
-
-:root[data-text='large'] {
-  font-size: 112.5%;
-}
-
-:root[data-text='large'] .small {
-  font-size: 0.94rem;
-}
-
-:root[data-text='large'] .tiny {
-  font-size: 0.85rem;
-}
-
-:root[data-motion='reduce'] *,
-:root[data-motion='reduce'] *::before,
-:root[data-motion='reduce'] *::after {
-  animation-duration: 0.001ms !important;
-  transition-duration: 0.001ms !important;
-  scroll-behavior: auto !important;
-}
-
-.hero-cook-link {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: none;
-  border-radius: 9px;
-  color: var(--hero-ink);
-  background: color-mix(in srgb, var(--hero-ink) 16%, transparent);
-  text-decoration: none;
-  transition: background 0.2s var(--ease);
-}
-
-.hero-cook-link:hover {
-  background: color-mix(in srgb, var(--hero-ink) 28%, transparent);
-}
-
-.home-habits-grid {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
-}
-
-.home-habit-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 14px;
-  background: var(--surface-2);
-  cursor: pointer;
-}
-
-.home-habit-item.is-done {
-  background: var(--primary-soft);
-}
-
-.wizard-steps-rail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.wizard-step-pill {
-  padding: 5px 10px;
-  min-height: 30px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.step-row-view.done .step-btn {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+
+.step-timer-chip {
+  margin-top: 6px;
+}
+
+.menu-history-card {
+  gap: 10px;
+}
+
+.menu-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ===== Stage E: Home widgets, Theme cards & Wizard step rail ============== */
+
+.home-status-card {
+  gap: 12px;
+}
+
+.home-status-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-habits-card {
+  gap: 12px;
+}
+
+.home-habit-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-habit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.home-habit-chip:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.home-habit-chip.is-done {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-soft-ink);
+}
+
+.wizard-steps-rail {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+}
+
+.wizard-steps-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.wizard-step-pill {
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .wizard-step-pill.passed {
   color: var(--text);
-  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  background: var(--surface-2);
 }
 
 .wizard-step-pill.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--primary-ink);
+  color: var(--primary-ink, #fff);
   cursor: default;
 }
 
 .wizard-step-pill:disabled:not(.active) {
   opacity: 0.45;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .theme-preview-grid {
@@ -612,4 +635,9 @@ progress.macro-bar::-moz-progress-bar {
 
 .day-nav-head h2 {
   margin: 0;
+}
+
+/* Contain horizontal slide-in transitions inside .wizard so transient translateX(28px) frames cannot expand documentElement.scrollWidth. */
+.wizard {
+  overflow-x: clip;
 }

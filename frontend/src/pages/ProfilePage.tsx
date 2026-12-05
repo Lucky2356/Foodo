@@ -12,7 +12,7 @@ import { macroError, rangeError, vitaminTargetError } from '../lib/numbers';
 import { ProductPicker } from '../ui/ProductPicker';
 import { storedTextScale, storedTheme } from '../lib/theme';
 import type { ThemeChoice } from '../lib/theme';
-import { num, plural, rub } from '../lib/format';
+import { bmiLabel, num, plural, rub } from '../lib/format';
 import { QUICK_EXCLUSIONS, quickExclusionsActive, toggleQuickExclusion } from '../lib/recipes';
 import { deviceTimeZone, TIMEZONES, timeZoneName } from '../lib/dates';
 import type { IconName } from '../ui/icons';
@@ -28,6 +28,7 @@ const MORE_LINKS: { to: string; label: string; icon: IconName }[] = [
 
 const THEME_NAMES: Record<ThemeChoice, string> = { system: 'Как в системе', light: 'Светлая тема', dark: 'Тёмная тема' };
 const GOAL_SHORT: Record<NonNullable<Member['goal']>, string> = { maintain: 'поддержание', lose: 'снижение', gain: 'набор' };
+const WATER_GOAL_PRESETS = [1500, 2000, 2500, 3000] as const;
 
 function SettingsRow({ to, icon, title, value }: { to: string; icon: IconName; title: string; value: string }) {
   return (
@@ -259,6 +260,7 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
     water_goal_ml: rangeError('water_goal_ml', m.water_goal_ml),
   };
   const invalid = Object.values(errors).some(Boolean);
+  const bmi = !errors.height_cm && !errors.weight_kg ? bmiLabel(m.height_cm, m.weight_kg) : null;
   const estimate = estimateEnergy(m);
   const active = quickExclusionsActive(m.restrictions);
   const save = async () => {
@@ -348,6 +350,11 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
                   <NumberInput decimal style={{ width: 110 }} value={m.weight_kg ?? null} invalid={!!errors.weight_kg} onChange={(v) => set('weight_kg', v)} />
                 </Field>
               </div>
+              {bmi && (
+                <p className="muted tiny" style={{ margin: 0 }}>
+                  {bmi} (справочно)
+                </p>
+              )}
               <Field label="Активность">
                 <select className="input" value={m.activity ?? ''} onChange={(e) => set('activity', (e.target.value || null) as Member['activity'])}>
                   <option value="">не указана</option>
@@ -511,19 +518,34 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
             ))}
           </div>
         </div>
-        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
-          <Field label="Вода в день, мл" error={errors.water_goal_ml ?? undefined}>
-            <NumberInput style={{ width: 140 }} value={m.water_goal_ml ?? null} invalid={!!errors.water_goal_ml} onChange={(v) => set('water_goal_ml', v)} />
-          </Field>
-          <Field label="Часовой пояс">
-            <select className="input" value={m.timezone ?? 'Europe/Moscow'} onChange={(e) => set('timezone', e.target.value)}>
-              {[...new Set([m.timezone ?? 'Europe/Moscow', ...TIMEZONES.map(([tz]) => tz)])].map((tz) => (
-                <option key={tz} value={tz}>
-                  {timeZoneName(tz)}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+            <Field label="Вода в день, мл" error={errors.water_goal_ml ?? undefined}>
+              <NumberInput style={{ width: 140 }} value={m.water_goal_ml ?? null} invalid={!!errors.water_goal_ml} onChange={(v) => set('water_goal_ml', v)} />
+            </Field>
+            <Field label="Часовой пояс">
+              <select className="input" value={m.timezone ?? 'Europe/Moscow'} onChange={(e) => set('timezone', e.target.value)}>
+                {[...new Set([m.timezone ?? 'Europe/Moscow', ...TIMEZONES.map(([tz]) => tz)])].map((tz) => (
+                  <option key={tz} value={tz}>
+                    {timeZoneName(tz)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <div className="chips" role="group" aria-label="Быстрый выбор нормы воды">
+            {WATER_GOAL_PRESETS.map((ml) => (
+              <button
+                type="button"
+                key={ml}
+                className="chip small"
+                aria-pressed={m.water_goal_ml === ml}
+                onClick={() => set('water_goal_ml', ml)}
+              >
+                {num(ml)} мл
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </Sheet>

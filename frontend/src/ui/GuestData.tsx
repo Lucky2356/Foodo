@@ -35,6 +35,8 @@ interface DeviceDataStats {
   recipes: number;
   favorites: number;
   prices: number;
+  water: number;
+  habits: number;
 }
 
 /** Optional install card shown on web builds when the browser signals PWA install readiness. */
@@ -92,6 +94,8 @@ export function GuestDataCard() {
           recipes: d.custom_recipes.length,
           favorites: d.favorites.length,
           prices: d.prices.length,
+          water: d.water.length,
+          habits: d.habits.length,
         });
       })
       .catch(() => undefined);
@@ -130,6 +134,8 @@ export function GuestDataCard() {
           {stats.recipes > 0 && <span className="badge">Свои рецепты: {stats.recipes}</span>}
           {stats.favorites > 0 && <span className="badge">Избранное: {stats.favorites}</span>}
           {stats.prices > 0 && <span className="badge">Цены: {stats.prices}</span>}
+          {stats.water > 0 && <span className="badge">Вода: {stats.water}</span>}
+          {stats.habits > 0 && <span className="badge">Привычки: {stats.habits}</span>}
           <span className={`badge ${lastBackupAt ? 'green' : ''}`}>
             {lastBackupAt ? `Копия: ${new Date(lastBackupAt).toLocaleDateString('ru-RU')}` : 'Копия ещё не сохранялась'}
           </span>

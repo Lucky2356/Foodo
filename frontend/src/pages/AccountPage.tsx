@@ -352,7 +352,25 @@ function AccountSettings() {
           </div>
           {inviteCode && (
             <Banner tone="ok" icon="copy">
-              Код приглашения: <strong style={{ userSelect: 'all' }}>{inviteCode}</strong>
+              <div className="row wrap between" style={{ ['--gap' as string]: '8px', alignItems: 'center' }}>
+                <span>
+                  Код приглашения: <strong style={{ userSelect: 'all' }}>{inviteCode}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(inviteCode);
+                      toast('Код приглашения скопирован', { tone: 'success' });
+                    } catch {
+                      toast('Не удалось скопировать код', { tone: 'error' });
+                    }
+                  }}
+                >
+                  <Icon name="copy" size={16} /> Скопировать код
+                </button>
+              </div>
             </Banner>
           )}
         </section>

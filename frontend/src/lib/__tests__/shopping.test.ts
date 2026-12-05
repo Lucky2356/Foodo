@@ -4,6 +4,7 @@ import {
   FALLBACK_DEPARTMENT,
   HOUSEHOLD_DEPARTMENT,
   QUICK_SHOPPING_PRESETS,
+  formatPantryText,
   guessDepartment,
   hasManualItemName,
   normalizeSearch,
@@ -55,5 +56,25 @@ describe('shopping helpers', () => {
     expect(quickAdjustPantryQty(1, 'pcs', -1)).toBe(0);
     expect(quickAdjustPantryQty(500, 'g', -1)).toBe(400);
     expect(quickAdjustPantryQty(10, 'g', -1)).toBe(0);
+  });
+
+  it('formats pantry items grouped by location with expiry dates', () => {
+    expect(formatPantryText([], cat)).toBe('');
+    const ids = Object.keys(cat.products).slice(0, 2);
+    const first = ids[0]!;
+    const second = ids[1]!;
+    const text = formatPantryText(
+      [
+        { product_id: first, qty: 1000, unit: 'ml', location: 'fridge', expires: '2026-12-10' },
+        { product_id: second, qty: 3, unit: 'pcs', location: 'pantry', expires: null },
+      ],
+      cat,
+      { fridge: 'Холодильник', pantry: 'Кладовая' },
+    );
+    expect(text).toContain('Запасы дома:');
+    expect(text).toContain('Холодильник:');
+    expect(text).toContain(`${cat.products[first]!.name} — 1 л (до 10.12)`);
+    expect(text).toContain('Кладовая:');
+    expect(text).toContain(`${cat.products[second]!.name} — 3 шт.`);
   });
 });

@@ -22,11 +22,17 @@ export default function CookingPage() {
   const { record, loading, error, reload } = useCurrentMenu();
   const pantry = useLoad(() => gateway.listPantry(), [gateway]);
   const [expandAll, setExpandAll] = useState(false);
+  const [onlyRemaining, setOnlyRemaining] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const plan = useMemo(() => (record ? cookingPlan(record.menu, record.cooked_batches) : []), [record]);
 
   const done = useMemo(() => plan.filter((d) => d.date < today && d.tasks.every((t) => t.cooked)), [plan, today]);
   const open = useMemo(() => plan.filter((d) => !done.includes(d)), [plan, done]);
+  const anyOpenCooked = useMemo(() => open.some((d) => d.tasks.some((t) => t.cooked)), [open]);
+  const visibleOpen = useMemo(
+    () => (onlyRemaining ? open.map((d) => ({ ...d, tasks: d.tasks.filter((t) => !t.cooked) })).filter((d) => d.tasks.length > 0) : open),
+    [open, onlyRemaining],
+  );
   const snap = useMemo(() => (record ? snapshotCatalog(record.menu, catalog) : catalog), [record, catalog]);
   const nextUncookedDay = useMemo(() => open.find((d) => d.tasks.some((t) => !t.cooked)) ?? null, [open]);
   const miseEnPlace = useMemo(
@@ -76,7 +82,12 @@ export default function CookingPage() {
         subtitle="Что приготовить и когда. Отметьте «Приготовлено» — продукты спишутся из того, что есть дома."
         actions={
           <>
-            {open.length > 2 && (
+            {anyOpenCooked && (
+              <button type="button" className="chip small" aria-pressed={onlyRemaining} onClick={() => setOnlyRemaining((v) => !v)}>
+                Только неготовые
+              </button>
+            )}
+            {visibleOpen.length > 2 && (
               <button type="button" className="btn ghost small" aria-expanded={expandAll} onClick={() => setExpandAll((v) => !v)}>
                 {expandAll ? 'Свернуть дальние дни' : 'Развернуть все дни'}
               </button>
@@ -122,13 +133,13 @@ export default function CookingPage() {
           </ul>
         </details>
       )}
-      {open.length === 0 && (
+      {visibleOpen.length === 0 && (
         <Empty icon="check" title="Всё приготовлено">
           По этому меню готовить больше нечего.
         </Empty>
       )}
       {/* Today and the next cooking day are open; later days fold into one line each unless expanded. */}
-      {open.map((day, i) => (
+      {visibleOpen.map((day, i) => (
         <CookDaySection key={day.date} day={day} today={today} canWrite={canWrite} onCook={cook} folded={!expandAll && i >= 2} />
       ))}
       {done.length > 0 && (
