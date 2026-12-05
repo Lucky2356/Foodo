@@ -26,8 +26,20 @@ function Point({ icon, title, children }: { icon: IconName; title: string; child
 }
 
 export default function AboutPage() {
-  const { catalogSource } = useApp();
+  const { catalogSource, toast, reportError } = useApp();
   const edition = NATIVE_BUILD ? 'Приложение для Android' : STATIC_BUILD ? 'Гостевая версия сайта' : 'Полная версия';
+  const catalogLabel = catalogSource === 'bundled' ? 'встроенный' : 'с сервера';
+  const jumpTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const copyVersion = async () => {
+    try {
+      await navigator.clipboard.writeText(`${APP_NAME} v${APP_VERSION} · ${edition} · каталог: ${catalogLabel}`);
+      toast('Версия скопирована в буфер обмена', { tone: 'success' });
+    } catch (e) {
+      reportError(e);
+    }
+  };
   return (
     <div className="stack narrow" style={{ ['--gap' as string]: '18px' }}>
       <header className="about-hero fade-in">
@@ -41,8 +53,22 @@ export default function AboutPage() {
           <div className="row wrap" style={{ ['--gap' as string]: '6px' }}>
             <span className="badge">Версия {APP_VERSION}</span>
             <span className="badge">{edition}</span>
-            <span className="badge">Каталог: {catalogSource === 'bundled' ? 'встроенный' : 'с сервера'}</span>
+            <span className="badge">Каталог: {catalogLabel}</span>
+            <button type="button" className="chip small" onClick={() => void copyVersion()}>
+              <Icon name="copy" size={14} /> Скопировать версию
+            </button>
           </div>
+          <nav className="chips" aria-label="Быстрый переход к разделам">
+            <button type="button" className="chip small" onClick={() => jumpTo('privacy')}>
+              Обработка данных
+            </button>
+            <button type="button" className="chip small" onClick={() => jumpTo('license')}>
+              Автор и лицензия
+            </button>
+            <button type="button" className="chip small" onClick={() => jumpTo('sources')}>
+              Источники
+            </button>
+          </nav>
         </div>
       </header>
 
@@ -119,7 +145,7 @@ export default function AboutPage() {
         </p>
       </section>
 
-      <section className="card stack about-section">
+      <section className="card stack about-section" id="sources">
         <h2>Источники и лицензии</h2>
         <ul className="about-list">
           <li>Рецепты, статьи и тексты — собственные материалы {APP_NAME}, CC BY-SA 4.0.</li>
