@@ -361,6 +361,31 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByRole('heading', { name: 'Похожие блюда' })).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('home dashboard widgets, look previews/text-scale & wizard step jump work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    await page.goto('./#/settings/look');
+    await page.getByRole('button', { name: /^Тёмная/ }).click();
+    await page.getByRole('switch', { name: /Крупный текст/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large');
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/');
+    await expect(page.getByText(/Осталось купить:/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Привычки сегодня' })).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/start');
+    await page.getByRole('navigation', { name: 'Шаги анкеты' }).getByRole('button', { name: 'Кухня', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Кухня и время' })).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
