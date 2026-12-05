@@ -1,0 +1,122 @@
+/* ===== Shopping & Pantry UX extensions ==================================== */
+
+.search > svg {
+  pointer-events: none;
+}
+
+.search .search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.search .search-clear svg {
+  position: static;
+  transform: none;
+  left: auto;
+  color: inherit;
+}
+
+.search:has(.search-clear) .input {
+  padding-right: 46px;
+}
+
+.search .input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.shop-dept-box {
+  margin-top: 16px;
+}
+
+.shop-columns > section:first-child .shop-dept-box {
+  margin-top: 0;
+}
+
+@media (min-width: 1100px) {
+  .shop-columns .shop-dept-box {
+    margin-top: 0;
+  }
+}
+
+.shop-dept-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 10px;
+  padding: 4px;
+  margin-inline: -4px;
+  transition: color 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.shop-dept-summary::-webkit-details-marker {
+  display: none;
+}
+
+.shop-dept-summary:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+}
+
+.shop-chevron {
+  flex: none;
+  rotate: -90deg;
+  transition: rotate 0.2s var(--ease);
+}
+
+.shop-dept-box[open] > .shop-dept-summary .shop-chevron {
+  rotate: 0deg;
+}
+
+.shop-count.done {
+  color: var(--ok-ink);
+}
+
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 8px;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.link-btn.faint {
+  color: var(--faint);
+  text-decoration-style: dashed;
+}
+
+.link-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.pantry-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+@media (max-width: 519px) {
+  .shop-line.pantry-line {
+    grid-template-columns: auto 1fr;
+  }
+
+  .shop-line.pantry-line .pantry-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding-top: 2px;
+  }
+}
