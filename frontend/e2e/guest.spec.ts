@@ -306,15 +306,16 @@ test.describe('guest mode (static site, no server)', () => {
     await page.setViewportSize({ width: 360, height: 780 });
     await onboard(page);
 
-    await page.getByRole('link', { name: 'Готовка', exact: true }).click();
+    const topbar = page.locator('header.topbar');
+    await topbar.getByRole('link', { name: 'Готовка', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Готовка' })).toBeVisible();
     await noHorizontalScroll(page);
 
-    await page.getByRole('link', { name: 'Остатки дома', exact: true }).click();
+    await topbar.getByRole('link', { name: 'Остатки дома', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Дома' })).toBeVisible();
     await noHorizontalScroll(page);
 
-    await page.getByRole('link', { name: 'Вода и привычки', exact: true }).click();
+    await topbar.getByRole('link', { name: 'Вода и привычки', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Вода и привычки' })).toBeVisible();
 
     await page.getByRole('button', { name: '+250 мл' }).click();
