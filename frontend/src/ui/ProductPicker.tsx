@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { Product } from '../engine';
 import { useApp } from '../state/app';
 import { Icon } from './icons';
@@ -7,6 +7,7 @@ import { Icon } from './icons';
 export function ProductPicker({ value, onChange, label = 'Продукт', exclude = [] }: { value: string | null; onChange: (p: Product) => void; label?: string; exclude?: string[] }) {
   const { catalog } = useApp();
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -23,6 +24,7 @@ export function ProductPicker({ value, onChange, label = 'Продукт', exclu
     setQuery('');
     setOpen(false);
   };
+  const showEmpty = open && query.trim().length > 0 && results.length === 0;
   return (
     <div className="field" style={{ position: 'relative' }}>
       <label htmlFor={id} className="label">
@@ -31,6 +33,7 @@ export function ProductPicker({ value, onChange, label = 'Продукт', exclu
       <div className="search">
         <Icon name="search" size={18} />
         <input
+          ref={inputRef}
           id={id}
           className="input"
           role="combobox"
@@ -69,9 +72,25 @@ export function ProductPicker({ value, onChange, label = 'Продукт', exclu
             }
           }}
         />
+        {query && (
+          <button
+            type="button"
+            className="icon-btn small search-clear"
+            aria-label="Очистить продукт"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setQuery('');
+              setOpen(true);
+              setActive(0);
+              inputRef.current?.focus();
+            }}
+          >
+            <Icon name="close" size={16} />
+          </button>
+        )}
       </div>
       {selected && !query && <span className="small muted">Выбрано: {selected.name}</span>}
-      {open && results.length > 0 && (
+      {open && (results.length > 0 || showEmpty) && (
         <ul
           id={`${id}-list`}
           role="listbox"
@@ -95,6 +114,11 @@ export function ProductPicker({ value, onChange, label = 'Продукт', exclu
               {p.name} <span className="faint small">· {p.department}</span>
             </li>
           ))}
+          {showEmpty && (
+            <li role="presentation" className="muted small" style={{ padding: '10px 12px' }}>
+              Ничего не нашлось
+            </li>
+          )}
         </ul>
       )}
     </div>
