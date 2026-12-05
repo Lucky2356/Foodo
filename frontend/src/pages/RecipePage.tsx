@@ -1,17 +1,19 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { availableDisplayUnits, convertQuantity, recipeNutrition, selectMethod, UNIT_NAMES, VITAMIN_IDS } from '../engine';
 import type { CookingMethod, Recipe, RecipeUnit } from '../engine';
-import { useApp } from '../state/app';
+import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Banner, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
 import { extractStepMinutes, formatCountdown } from '../lib/cooking';
-import { humanDate } from '../lib/dates';
-import { minutes, num } from '../lib/format';
+import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
+import { minutes, newId, num, plural } from '../lib/format';
+import { buildMissingManualLines, ingredientPantryMatch, similarRecipes } from '../lib/recipePantry';
 import { allergenName, CATEGORY_NAMES, equipmentName, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
 import { useFullCatalog } from '../state/catalog';
+import { RecipeCard } from './RecipesPage';
 
 type Basis = 'serving' | '100g' | 'total';
 const VIT_LABEL: Record<string, string> = { vit_a: 'Витамин A, мкг РЭ', vit_c: 'Витамин C, мг', vit_d: 'Витамин D, мкг', vit_e: 'Витамин E, мг α-ТФ', vit_b6: 'Витамин B6, мг', vit_b12: 'Витамин B12, мкг', folate: 'Фолаты, мкг' };
@@ -63,16 +65,25 @@ export default function RecipePage() {
   const catalog = custom.catalog;
   const recipe = catalog.recipes[recipeId];
   const navigate = useNavigate();
+  const { record: currentMenu } = useCurrentMenu();
+  const pantry = useLoad(() => gateway.listPantry(), [gateway]);
+  const shopping = useLoad(() => (currentMenu ? gateway.getShopping(currentMenu.id) : Promise.resolve(null)), [gateway, currentMenu?.id, currentMenu?.shopping_revision]);
   const equipment = household?.settings.plan.equipment ?? ['stove', 'oven', 'microwave'];
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const [servings, setServings] = useState<number | null>(null);
   const [basis, setBasis] = useState<Basis>('serving');
   const [methodId, setMethodId] = useState<string | null>(null);
   const [units, setUnits] = useState<Record<number, RecipeUnit>>({});
-  const [cooking, setCooking] = useState(false);
+  const [checkedIngs, setCheckedIngs] = useState<number[]>([]);
+  const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
+  const [cookLaunch, setCookLaunch] = useState<{ step: number; timerMinutes: number | null } | null>(null);
+  const [addingMissing, setAddingMissing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
+    setCheckedIngs([]);
+    setCheckedSteps([]);
     if (recipe) {
       const rawPortions = Number(searchParams.get('portions'));
       const initialPortions = Number.isFinite(rawPortions) && rawPortions >= 0.25 && rawPortions <= 30 ? Math.round(rawPortions * 100) / 100 : recipe.servings;
@@ -80,10 +91,12 @@ export default function RecipePage() {
       const initialMethod = rawMethod && recipe.methods.some((m) => m.id === rawMethod) ? rawMethod : (selectMethod(recipe, equipment) ?? recipe.methods[0])?.id ?? null;
       setServings(initialPortions);
       setMethodId(initialMethod);
-      if (searchParams.get('cook') === '1') setCooking(true);
+      if (searchParams.get('cook') === '1') setCookLaunch({ step: 0, timerMinutes: null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe?.id]);
+
+  const similar = useMemo(() => (recipe ? similarRecipes(catalog, recipe, 3) : []), [catalog, recipe]);
 
   if (!recipe) {
     if (custom.loading) return <Loading />;
@@ -108,6 +121,7 @@ export default function RecipePage() {
   const estimatedNames = ingredientProducts.filter((p) => !sourceOf(p)?.verified).map((p) => p.name.toLowerCase());
   const verifiedSources = [...new Set(ingredientProducts.map(sourceOf).filter((x) => x?.verified).map((x) => x?.name))];
   const estimated = estimatedNames.length > 0;
+  const pantryItems = pantry.data ?? [];
 
   const scaledIngredients: CookIngredientItem[] = recipe.ingredients.map((ing, i) => {
     const product = catalog.products[ing.product];
@@ -121,8 +135,69 @@ export default function RecipePage() {
     };
   });
 
+  const missingLines = currentMenu
+    ? buildMissingManualLines({
+        recipe,
+        catalog,
+        pantryItems,
+        scale,
+        today,
+        existingManualNames: (shopping.data?.state.manual_lines ?? []).map((l) => l.name),
+        makeId: () => `manual:${newId('line')}`,
+      })
+    : [];
+
+  const addMissingToShopping = async () => {
+    if (!currentMenu || !canWrite || addingMissing) return;
+    setAddingMissing(true);
+    try {
+      const fresh = await gateway.getShopping(currentMenu.id);
+      const freshMissing = buildMissingManualLines({
+        recipe,
+        catalog,
+        pantryItems,
+        scale,
+        today,
+        existingManualNames: fresh.state.manual_lines.map((l) => l.name),
+        makeId: () => `manual:${newId('line')}`,
+      });
+      if (freshMissing.length === 0) {
+        toast('Всё недостающее уже есть в списке покупок');
+        return;
+      }
+      const before = fresh.state.manual_lines;
+      const saved = await gateway.patchShopping(currentMenu.id, { manual_lines: [...before, ...freshMissing] }, fresh.shopping_revision);
+      shopping.setData(saved);
+      toast(`Добавлено в покупки: ${freshMissing.length} ${plural(freshMissing.length, 'продукт', 'продукта', 'продуктов')}`, {
+        tone: 'success',
+        undo: async () => {
+          const latest = await gateway.getShopping(currentMenu.id);
+          const addedIds = new Set(freshMissing.map((l) => l.id));
+          const rolledBack = await gateway.patchShopping(
+            currentMenu.id,
+            { manual_lines: latest.state.manual_lines.filter((l) => !addedIds.has(l.id)) },
+            latest.shopping_revision,
+          );
+          shopping.setData(rolledBack);
+        },
+      });
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setAddingMissing(false);
+    }
+  };
+
+  const toggleIng = (idx: number) => {
+    setCheckedIngs((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
+  };
+
+  const toggleStep = (idx: number) => {
+    setCheckedSteps((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
+  };
+
   const closeCook = () => {
-    setCooking(false);
+    setCookLaunch(null);
     if (searchParams.has('cook')) {
       const next = new URLSearchParams(searchParams);
       next.delete('cook');
@@ -158,7 +233,7 @@ export default function RecipePage() {
             </span>
           </div>
           <div className="recipe-actions">
-            <button className="btn primary" onClick={() => setCooking(true)}>
+            <button className="btn primary" onClick={() => setCookLaunch({ step: 0, timerMinutes: null })}>
               <Icon name="play" size={18} /> Режим готовки
             </button>
             {canWrite && (
@@ -247,7 +322,14 @@ export default function RecipePage() {
       <div className="bento">
         <section className="card span-3 stack">
           <div className="row between wrap">
-            <h2>Ингредиенты</h2>
+            <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+              <h2>Ингредиенты</h2>
+              {checkedIngs.length > 0 && (
+                <span className="badge green">
+                  Собрано {checkedIngs.length}/{recipe.ingredients.length}
+                </span>
+              )}
+            </div>
             <Stepper
               label="Порции"
               value={portions}
@@ -272,11 +354,22 @@ export default function RecipePage() {
               const shown = product ? convertQuantity(product, ing.qty * scale, ing.unit, unit) : null;
               const value = shown ?? { qty: ing.qty * scale, unit: ing.unit, approximate: false };
               const allOptions = [...new Set([ing.unit, ...options])];
+              const match = ingredientPantryMatch(product, ing.qty * scale, ing.unit, pantryItems, today);
+              const done = checkedIngs.includes(i);
               return (
-                <li key={i}>
+                <li key={i} className={`ing-check-row${done ? ' done' : ''}`}>
+                  <input
+                    type="checkbox"
+                    className="check"
+                    checked={done}
+                    aria-label={`Собрать ингредиент: ${product?.name ?? ing.product}`}
+                    onChange={() => toggleIng(i)}
+                  />
                   <span className="grow">
-                    {product?.name ?? ing.product}
+                    <span className="ing-name">{product?.name ?? ing.product}</span>
                     {product && product.state !== 'raw' && product.state !== 'processed' && <span className="muted tiny"> · {product.state === 'dry' ? 'в сухом виде' : 'в готовом виде'}</span>}
+                    {match.status === 'enough' && <span className="badge green ing-pantry-badge">Дома</span>}
+                    {match.status === 'partial' && <span className="badge yellow ing-pantry-badge">Дома часть</span>}
                   </span>
                   {allOptions.length > 1 ? (
                     <label className="row" style={{ ['--gap' as string]: '6px' }}>
@@ -301,6 +394,22 @@ export default function RecipePage() {
               );
             })}
           </ul>
+          {canWrite && currentMenu && (
+            <div className="row wrap between" style={{ ['--gap' as string]: '8px' }}>
+              {missingLines.length > 0 ? (
+                <button type="button" className="btn small" disabled={addingMissing} onClick={() => void addMissingToShopping()}>
+                  <Icon name="cart" size={16} /> Недостающее в покупки ({missingLines.length})
+                </button>
+              ) : (
+                <span className="badge green">Всё уже есть дома или в списке покупок</span>
+              )}
+              {checkedIngs.length > 0 && (
+                <button type="button" className="btn small ghost" onClick={() => setCheckedIngs([])}>
+                  Сбросить отметки
+                </button>
+              )}
+            </div>
+          )}
           {s.allergens.length > 0 && (
             <p className="small">
               <strong>Аллергены:</strong> {s.allergens.map((a) => allergenName(catalog, a)).join(', ')}
@@ -310,18 +419,47 @@ export default function RecipePage() {
         </section>
         <section className="card span-3 stack">
           <div className="row between wrap">
-            <h2>Приготовление</h2>
+            <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+              <h2>Приготовление</h2>
+              {checkedSteps.length > 0 && (
+                <span className="badge green">
+                  Шагов: {checkedSteps.length}/{method.steps.length}
+                </span>
+              )}
+            </div>
             {recipe.methods.length > 1 && (
               <Segmented label="Способ приготовления" value={method.id} onChange={setMethodId} options={recipe.methods.map((m) => ({ value: m.id, label: m.name }))} />
             )}
           </div>
           {!methodAvailable && <Banner tone="warn" icon="warn">Для этого способа нужна техника, которой нет в ваших настройках кухни.</Banner>}
           <ol className="steps">
-            {method.steps.map((step, i) => (
-              <li key={i}>
-                <span>{step}</span>
-              </li>
-            ))}
+            {method.steps.map((stepText, i) => {
+              const stepDone = checkedSteps.includes(i);
+              const stepMins = extractStepMinutes(stepText);
+              return (
+                <li key={i} className={stepDone ? 'done' : undefined}>
+                  <div className="stack" style={{ ['--gap' as string]: '6px' }}>
+                    <button type="button" className="step-btn" aria-pressed={stepDone} onClick={() => toggleStep(i)}>
+                      {stepText}
+                    </button>
+                    {stepMins.length > 0 && (
+                      <div className="row wrap" style={{ ['--gap' as string]: '6px' }}>
+                        {stepMins.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className="chip small step-timer-chip"
+                            onClick={() => setCookLaunch({ step: i, timerMinutes: m })}
+                          >
+                            <Icon name="timer" size={14} /> Таймер {m} мин
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ol>
           {recipe.tip && <Banner tone="ok" icon="sparkle"><strong>Совет.</strong> {recipe.tip}</Banner>}
           {!recipe.storage && <p className="muted tiny">Сроки хранения для этого блюда не проверены — ориентируйтесь на собственные правила хранения.</p>}
@@ -353,7 +491,33 @@ export default function RecipePage() {
         </details>
       </section>
 
-      {cooking && <CookMode recipe={recipe} method={method} portions={portions} ingredients={scaledIngredients} onClose={closeCook} />}
+      {similar.length > 0 && (
+        <section className="stack" aria-labelledby="similar-title">
+          <div className="section-title">
+            <h2 id="similar-title">Похожие блюда</h2>
+            <Link to={`/recipes?cat=${encodeURIComponent(recipe.category)}`}>Все в категории</Link>
+          </div>
+          <div className="grid recipe-list">
+            {similar.map((r) => (
+              <RecipeCard key={r.id} recipe={r} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {cookLaunch && (
+        <CookMode
+          recipe={recipe}
+          method={method}
+          portions={portions}
+          ingredients={scaledIngredients}
+          checked={checkedIngs}
+          onToggleIngredient={toggleIng}
+          initialStep={cookLaunch.step}
+          initialTimerMinutes={cookLaunch.timerMinutes}
+          onClose={closeCook}
+        />
+      )}
       {canWrite && addOpen && <AddToMenuSheet recipe={recipe} onClose={() => setAddOpen(false)} />}
       {canWrite && deleteOpen && (
         <Sheet
@@ -396,25 +560,32 @@ function CookMode({
   method,
   portions,
   ingredients,
+  checked,
+  onToggleIngredient,
+  initialStep = 0,
+  initialTimerMinutes = null,
   onClose,
 }: {
   recipe: Recipe;
   method: CookingMethod;
   portions: number;
   ingredients: CookIngredientItem[];
+  checked: number[];
+  onToggleIngredient: (idx: number) => void;
+  initialStep?: number;
+  initialTimerMinutes?: number | null;
   onClose: () => void;
 }) {
   const titleId = useId();
   const ingPanelId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const [step, setStep] = useState(0);
-  const [ingOpen, setIngOpen] = useState(false);
-  const [checked, setChecked] = useState<number[]>([]);
-  const [timerLeft, setTimerLeft] = useState<number | null>(null);
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [timerDone, setTimerDone] = useState(false);
   const totalSteps = Math.max(1, method.steps.length);
+  const [step, setStep] = useState(() => Math.max(0, Math.min(totalSteps - 1, initialStep)));
+  const [ingOpen, setIngOpen] = useState(false);
+  const [timerLeft, setTimerLeft] = useState<number | null>(() => (initialTimerMinutes ? Math.max(1, Math.round(initialTimerMinutes * 60)) : null));
+  const [timerRunning, setTimerRunning] = useState(() => Boolean(initialTimerMinutes));
+  const [timerDone, setTimerDone] = useState(false);
   const closeCurrent = useRef(onClose);
   closeCurrent.current = onClose;
 
@@ -482,10 +653,6 @@ function CookMode({
     setTimerLeft(null);
   };
 
-  const toggleIng = (idx: number) => {
-    setChecked((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
-  };
-
   // A full-screen overlay rendered into <body>, out of reach of transformed ancestors.
   return createPortal(
     <div className="cook-mode" role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -527,7 +694,7 @@ function CookMode({
                 const done = checked.includes(i);
                 return (
                   <label key={i} className={`cook-ing-row${done ? ' done' : ''}`}>
-                    <input type="checkbox" className="check" checked={done} onChange={() => toggleIng(i)} />
+                    <input type="checkbox" className="check" checked={done} onChange={() => onToggleIngredient(i)} />
                     <span className="grow">
                       {item.name}
                       {item.stateNote && <span className="muted tiny"> · {item.stateNote}</span>}

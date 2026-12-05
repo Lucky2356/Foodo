@@ -203,3 +203,48 @@ progress.macro-bar::-moz-progress-bar {
   cursor: default;
   opacity: 0.75;
 }
+
+/* ===== Stage D: Recipe checklist, pantry badges & step timers ============= */
+
+.ing-check-row.done .ing-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.ing-pantry-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.step-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.step-btn:hover {
+  color: var(--primary);
+}
+
+.steps li.done::before {
+  background: var(--ok-soft);
+  color: var(--ok-ink);
+}
+
+.steps li.done .step-btn {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.chip.small.step-timer-chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}

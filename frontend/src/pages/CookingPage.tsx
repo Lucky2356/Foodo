@@ -60,7 +60,16 @@ export default function CookingPage() {
 
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '18px' }}>
-      <PageHead eyebrow={`Меню с ${dayMonth(record.menu.start_date)}`} title="Готовка" subtitle="Что приготовить и когда. Отметьте «Приготовлено» — продукты спишутся из того, что есть дома." />
+      <PageHead
+        eyebrow={`Меню с ${dayMonth(record.menu.start_date)}`}
+        title="Готовка"
+        subtitle="Что приготовить и когда. Отметьте «Приготовлено» — продукты спишутся из того, что есть дома."
+        actions={
+          <Link className="btn ghost small" to="/shopping">
+            <Icon name="cart" size={16} /> Покупки
+          </Link>
+        }
+      />
       {!canWrite && (
         <Banner icon="info">
           Доступ «только просмотр»: отмечать приготовление и списывать остатки могут редактор и владелец семьи.
@@ -96,7 +105,9 @@ export default function CookingPage() {
 }
 
 function CookDaySection({ day, today, canWrite, onCook, folded = false }: { day: CookDay; today: string; canWrite: boolean; onCook: (t: CookTask) => Promise<void>; folded?: boolean }) {
-  const left = day.tasks.filter((t) => !t.cooked).length;
+  const total = day.tasks.length;
+  const cookedCount = day.tasks.filter((t) => t.cooked).length;
+  const left = total - cookedCount;
   const counts = (
     <span className="muted small">
       {left === 0 ? 'всё приготовлено' : `${left} ${plural(left, 'блюдо', 'блюда', 'блюд')}`}
@@ -124,6 +135,14 @@ function CookDaySection({ day, today, canWrite, onCook, folded = false }: { day:
         </h2>
         {counts}
       </div>
+      {total > 1 && (
+        <div className="stack" style={{ ['--gap' as string]: '4px' }}>
+          <div className="row between tiny muted">
+            <span>Готово {cookedCount} из {total}</span>
+          </div>
+          <progress className="macro-bar" max={total} value={cookedCount} data-tone={left === 0 ? 'ok' : undefined} aria-label={`Прогресс готовки: ${cookedCount} из ${total}`} />
+        </div>
+      )}
       <div className="cook-tasks">{tasks}</div>
     </section>
   );
