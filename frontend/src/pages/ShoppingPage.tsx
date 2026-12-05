@@ -12,7 +12,7 @@ import { Banner, Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet }
 import { PriceSheet } from '../ui/PriceSheet';
 import { dayMonth } from '../lib/dates';
 import { buyAmount, newId, num, plural, quantity, rub } from '../lib/format';
-import { QUICK_SHOPPING_PRESETS, guessDepartment, hasManualItemName, normalizeSearch, shoppingDepartments } from '../lib/shopping';
+import { QUICK_SHOPPING_PRESETS, formatRemainingShoppingText, guessDepartment, hasManualItemName, normalizeSearch, shoppingDepartments } from '../lib/shopping';
 import { buildExportModel, shoppingText } from '../export/model';
 
 type Line = ShoppingView['lines'][number];
@@ -294,6 +294,17 @@ export default function ShoppingPage() {
     else setCollapsed(new Set());
   };
 
+  const copyRemaining = async () => {
+    try {
+      const text = formatRemainingShoppingText(view.lines, view.manual_lines, departments);
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      toast('Остаток списка скопирован', { tone: 'success' });
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
   const doExport = async (kind: 'xlsx' | 'pdf' | 'share') => {
     setExporting(kind);
     try {
@@ -327,6 +338,11 @@ export default function ShoppingPage() {
         subtitle={total === 0 ? 'Покупать ничего не нужно' : `Осталось купить: ${remaining} из ${total} ${plural(total, 'позиции', 'позиций', 'позиций')}`}
         actions={
           <>
+            {remaining > 0 && remaining < total && (
+              <button type="button" className="btn ghost small" onClick={() => void copyRemaining()} aria-label="Скопировать остаток списка">
+                <Icon name="copy" size={16} /> Остаток
+              </button>
+            )}
             <button type="button" className="btn ghost small" onClick={() => void doExport('share')} disabled={exporting !== null}>
               <Icon name="share" size={16} /> Поделиться
             </button>
@@ -821,6 +837,7 @@ function ManualLineSheet({
   const amountBad = amount !== null && !(Number.isFinite(amount) && amount > 0 && amount <= 100000);
   const priceBad = price !== null && !(Number.isFinite(price) && price >= 0 && price <= 1000000);
   const invalid = !name.trim() || amountBad || priceBad;
+  const qtyPresets = unit === 'г' || unit === 'мл' ? [100, 250, 500, 1000] : [1, 2, 3, 5];
   const save = () => {
     if (invalid) return;
     onSave({
@@ -883,6 +900,18 @@ function ManualLineSheet({
               ))}
             </select>
           </Field>
+        </div>
+        <div className="chips" role="group" aria-label="Быстрый выбор количества">
+          {qtyPresets.map((preset) => (
+            <button key={preset} type="button" className="chip small" aria-pressed={amount === preset} onClick={() => setAmount(preset)}>
+              {preset} {unit}
+            </button>
+          ))}
+          {amount !== null && (
+            <button type="button" className="chip small" onClick={() => setAmount(null)}>
+              Сбросить
+            </button>
+          )}
         </div>
         <Field label="Цена за всю строку, ₽ (необязательно)" hint="Без цены итог и бюджет остаются неполными." error={priceBad ? 'Сумма в рублях, 0 или больше.' : undefined}>
           <NumberInput decimal value={price} onChange={setPrice} invalid={priceBad} style={{ width: 160 }} />
