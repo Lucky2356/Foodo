@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog, PantryItem, Product, Recipe } from '../../engine';
-import { buildMissingManualLines, ingredientPantryMatch, similarRecipes } from '../recipePantry';
+import { buildMissingManualLines, ingredientPantryMatch, recipePantryCoverage, similarRecipes } from '../recipePantry';
 
 const potato: Product = {
   id: 'potato',
@@ -117,6 +117,32 @@ describe('ingredientPantryMatch', () => {
       availableBase: 250,
       missingBase: 0,
       baseUnit: 'ml',
+    });
+  });
+
+  it('scores recipe pantry coverage excluding non-purchasable water', () => {
+    const partialPantry: PantryItem[] = [
+      { id: 'p1', product_id: 'potato', qty: 100, unit: 'g', location: null, expires: null },
+      { id: 'p2', product_id: 'milk', qty: 250, unit: 'ml', location: null, expires: null },
+    ];
+    expect(recipePantryCoverage(catalog.recipes.r1!, catalog, partialPantry, '2026-12-05')).toEqual({
+      matched: 1,
+      partialOrMatched: 2,
+      total: 2,
+      ratio: 0.5,
+      ready: false,
+    });
+
+    const fullPantry: PantryItem[] = [
+      { id: 'p1', product_id: 'potato', qty: 300, unit: 'g', location: null, expires: null },
+      { id: 'p2', product_id: 'milk', qty: 200, unit: 'ml', location: null, expires: null },
+    ];
+    expect(recipePantryCoverage(catalog.recipes.r1!, catalog, fullPantry, '2026-12-05')).toEqual({
+      matched: 2,
+      partialOrMatched: 2,
+      total: 2,
+      ratio: 1,
+      ready: true,
     });
   });
 });
