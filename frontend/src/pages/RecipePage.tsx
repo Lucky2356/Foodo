@@ -9,7 +9,7 @@ import { Icon } from '../ui/icons';
 import { Banner, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
 import { extractStepMinutes, formatCountdown } from '../lib/cooking';
 import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
-import { minutes, newId, num, plural } from '../lib/format';
+import { macroEnergyShare, minutes, newId, num, plural } from '../lib/format';
 import { buildMissingManualLines, formatRecipeIngredientsText, ingredientPantryMatch, similarRecipes } from '../lib/recipePantry';
 import { allergenName, CATEGORY_NAMES, equipmentName, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
 import { useFullCatalog } from '../state/catalog';
@@ -113,6 +113,7 @@ export default function RecipePage() {
   const method = (recipe.methods.find((m) => m.id === methodId) ?? recipe.methods[0]) as CookingMethod;
   const methodAvailable = method.equipment.every((e) => equipment.includes(e));
   const table = basis === 'serving' ? nutrition.perServing : basis === '100g' ? nutrition.per100g : nutrition.total;
+  const macroShare = table ? macroEnergyShare(table.protein.value, table.fat.value, table.carbs.value) : null;
   const fav = favorites.has(recipe.id);
   const sources = catalog.reference.sources;
   // Which ingredients carry reference values and which are still developer estimates, by name.
@@ -302,14 +303,21 @@ export default function RecipePage() {
               />
             </div>
             {table ? (
-              <div className="kbju">
-                {(['kcal', 'protein', 'fat', 'carbs'] as const).map((k) => (
-                  <div key={k}>
-                    <b>{num(table[k].value, k === 'kcal' ? 0 : 1)}</b>
-                    <small>{k === 'kcal' ? 'ккал' : k === 'protein' ? 'белки, г' : k === 'fat' ? 'жиры, г' : 'углев., г'}</small>
-                  </div>
-                ))}
-              </div>
+              <>
+                <div className="kbju">
+                  {(['kcal', 'protein', 'fat', 'carbs'] as const).map((k) => (
+                    <div key={k}>
+                      <b>{num(table[k].value, k === 'kcal' ? 0 : 1)}</b>
+                      <small>{k === 'kcal' ? 'ккал' : k === 'protein' ? 'белки, г' : k === 'fat' ? 'жиры, г' : 'углев., г'}</small>
+                    </div>
+                  ))}
+                </div>
+                {macroShare && (
+                  <p className="muted tiny" style={{ margin: 0 }}>
+                    Баланс ккал Б/Ж/У: {macroShare.proteinPct}% / {macroShare.fatPct}% / {macroShare.carbsPct}%
+                  </p>
+                )}
+              </>
             ) : (
               <Banner icon="info">Выход готового блюда неизвестен, поэтому значение на 100 г не рассчитывается. Смотрите значение на порцию.</Banner>
             )}
@@ -713,6 +721,22 @@ function CookMode({
       <div className="progress" style={{ marginTop: 10 }}>
         <span style={{ width: `${((step + 1) / totalSteps) * 100}%` }} />
       </div>
+      {totalSteps > 1 && (
+        <div className="cook-step-pills" role="group" aria-label="Переход к шагу">
+          {Array.from({ length: totalSteps }, (_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className={`cook-step-pill${idx < step ? ' passed' : ''}`}
+              aria-current={idx === step ? 'step' : undefined}
+              aria-label={`Шаг ${idx + 1}`}
+              onClick={() => setStep(idx)}
+            >
+              {idx + 1}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className={`cook-body${ingOpen ? ' with-ing' : ''}`}>
         {ingOpen && (
