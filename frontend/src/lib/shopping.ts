@@ -1,5 +1,6 @@
 import type { BaseUnit, Catalog } from '../engine';
 import { cleanQty } from '../engine';
+import { quantity } from './format';
 
 const HOUSEHOLD_KEYWORDS = [
   'салфетк',
@@ -146,4 +147,36 @@ export function quickAdjustPantryQty(qty: number, unit: BaseUnit, delta: 1 | -1)
   const step = pantryStepAmount(qty, unit);
   const next = cleanQty(qty + delta * step);
   return next <= 1e-6 ? 0 : next;
+}
+
+/** Formats current pantry records into a copyable Russian checklist grouped by storage location. */
+export function formatPantryText(
+  items: readonly { product_id: string; qty: number; unit: BaseUnit; location: string | null; expires: string | null }[],
+  catalog: Catalog,
+  locationLabels: Record<string, string> = {},
+): string {
+  if (items.length === 0) return '';
+  const nameOf = (productId: string) => catalog.products[productId]?.name ?? productId;
+  const shortDate = (iso: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    return m ? `${m[3]}.${m[2]}` : iso;
+  };
+  const groups = new Map<string, typeof items[number][]>();
+  for (const item of items) {
+    const key = item.location && locationLabels[item.location] ? locationLabels[item.location]! : (item.location || 'Без места');
+    const arr = groups.get(key) ?? [];
+    arr.push(item);
+    groups.set(key, arr);
+  }
+  const hasMultipleGroups = groups.size > 1 || (groups.size === 1 && !groups.has('Без места'));
+  const blocks: string[] = [];
+  for (const [group, rows] of groups) {
+    const sorted = [...rows].sort((a, b) => nameOf(a.product_id).localeCompare(nameOf(b.product_id), 'ru'));
+    const lines = sorted.map((item) => {
+      const exp = item.expires ? ` (до ${shortDate(item.expires)})` : '';
+      return `• ${nameOf(item.product_id)} — ${quantity(item.qty, item.unit)}${exp}`;
+    });
+    blocks.push(hasMultipleGroups ? `${group}:\n${lines.join('\n')}` : lines.join('\n'));
+  }
+  return `Запасы дома:\n${blocks.join('\n\n')}`;
 }
