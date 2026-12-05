@@ -18,7 +18,7 @@ function portionsLabel(n: number): string {
 
 /** «Готовка»: what to cook on which day, for how many portions, and what goes to the fridge. */
 export default function CookingPage() {
-  const { household, canWrite, catalog, gateway, reportError, toast } = useApp();
+  const { household, canWrite, catalog, gateway, reportError, toast, bump } = useApp();
   const { record, loading, error, reload } = useCurrentMenu();
   const pantry = useLoad(() => gateway.listPantry(), [gateway]);
   const [expandAll, setExpandAll] = useState(false);
@@ -60,6 +60,7 @@ export default function CookingPage() {
     try {
       const r = await gateway.cook(record.id, task.batchId);
       toast(r.created ? `${task.recipe?.name ?? 'Блюдо'}: приготовлено, продукты списаны из остатков дома` : 'Это блюдо уже отмечено', { tone: 'success' });
+      bump();
       reload();
       pantry.reload();
     } catch (e) {
