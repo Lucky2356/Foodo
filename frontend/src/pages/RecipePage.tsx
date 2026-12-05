@@ -10,7 +10,7 @@ import { Banner, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '
 import { extractStepMinutes, formatCountdown } from '../lib/cooking';
 import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { minutes, newId, num, plural } from '../lib/format';
-import { buildMissingManualLines, ingredientPantryMatch, similarRecipes } from '../lib/recipePantry';
+import { buildMissingManualLines, formatRecipeIngredientsText, ingredientPantryMatch, similarRecipes } from '../lib/recipePantry';
 import { allergenName, CATEGORY_NAMES, equipmentName, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
 import { useFullCatalog } from '../state/catalog';
 import { RecipeCard } from './RecipesPage';
@@ -188,6 +188,16 @@ export default function RecipePage() {
     }
   };
 
+  const copyIngredients = async () => {
+    const text = formatRecipeIngredientsText(recipe, catalog, portions, units);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Ингредиенты скопированы в буфер обмена', { tone: 'success' });
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
   const toggleIng = (idx: number) => {
     setCheckedIngs((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
   };
@@ -330,15 +340,27 @@ export default function RecipePage() {
                 </span>
               )}
             </div>
-            <Stepper
-              label="Порции"
-              value={portions}
-              onChange={setServings}
-              min={Number.isInteger(portions) ? 1 : 0.5}
-              max={30}
-              step={Number.isInteger(portions) ? 1 : 0.5}
-              format={(v) => `${num(v, Number.isInteger(v) ? 0 : 1)} порц.`}
-            />
+            <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+              {portions !== recipe.servings && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  aria-label="Сбросить порции"
+                  onClick={() => setServings(recipe.servings)}
+                >
+                  К {num(recipe.servings, Number.isInteger(recipe.servings) ? 0 : 1)} порц.
+                </button>
+              )}
+              <Stepper
+                label="Порции"
+                value={portions}
+                onChange={setServings}
+                min={Number.isInteger(portions) ? 1 : 0.5}
+                max={30}
+                step={Number.isInteger(portions) ? 1 : 0.5}
+                format={(v) => `${num(v, Number.isInteger(v) ? 0 : 1)} порц.`}
+              />
+            </div>
           </div>
           <ul className="ingredients">
             {recipe.ingredients.map((ing, i) => {
@@ -394,22 +416,27 @@ export default function RecipePage() {
               );
             })}
           </ul>
-          {canWrite && currentMenu && (
-            <div className="row wrap between" style={{ ['--gap' as string]: '8px' }}>
-              {missingLines.length > 0 ? (
-                <button type="button" className="btn small" disabled={addingMissing} onClick={() => void addMissingToShopping()}>
-                  <Icon name="cart" size={16} /> Недостающее в покупки ({missingLines.length})
-                </button>
-              ) : (
-                <span className="badge green">Всё уже есть дома или в списке покупок</span>
-              )}
-              {checkedIngs.length > 0 && (
-                <button type="button" className="btn small ghost" onClick={() => setCheckedIngs([])}>
-                  Сбросить отметки
-                </button>
+          <div className="row wrap between" style={{ ['--gap' as string]: '8px' }}>
+            <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+              <button type="button" className="btn ghost small" onClick={() => void copyIngredients()}>
+                <Icon name="copy" size={16} /> Скопировать
+              </button>
+              {canWrite && currentMenu && (
+                missingLines.length > 0 ? (
+                  <button type="button" className="btn small" disabled={addingMissing} onClick={() => void addMissingToShopping()}>
+                    <Icon name="cart" size={16} /> Недостающее в покупки ({missingLines.length})
+                  </button>
+                ) : (
+                  <span className="badge green">Всё уже есть дома или в списке покупок</span>
+                )
               )}
             </div>
-          )}
+            {checkedIngs.length > 0 && (
+              <button type="button" className="btn small ghost" onClick={() => setCheckedIngs([])}>
+                Сбросить отметки
+              </button>
+            )}
+          </div>
           {s.allergens.length > 0 && (
             <p className="small">
               <strong>Аллергены:</strong> {s.allergens.map((a) => allergenName(catalog, a)).join(', ')}
@@ -422,9 +449,14 @@ export default function RecipePage() {
             <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
               <h2>Приготовление</h2>
               {checkedSteps.length > 0 && (
-                <span className="badge green">
-                  Шагов: {checkedSteps.length}/{method.steps.length}
-                </span>
+                <>
+                  <span className="badge green">
+                    Шагов: {checkedSteps.length}/{method.steps.length}
+                  </span>
+                  <button type="button" className="btn small ghost" onClick={() => setCheckedSteps([])}>
+                    Сбросить шаги
+                  </button>
+                </>
               )}
             </div>
             {recipe.methods.length > 1 && (
