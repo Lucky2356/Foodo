@@ -197,6 +197,7 @@ export default function StartPage() {
     weight_kg: rangeError('weight_kg', answers.me.weight_kg),
   };
   const budgetErr = budgetError(answers.budget_rub);
+
   const canContinue = (() => {
     if (STEPS[step]?.id === 'family') return answers.adults + answers.children.length > 0;
     if (STEPS[step]?.id === 'goal') return answers.adults === 0 || answers.goal === 'simple' || !Object.values(meErrors).some(Boolean);
@@ -630,11 +631,23 @@ export default function StartPage() {
               </Field>
             )}
             <div className="form-grid">
-              <label className="field">
-                <span>Бюджет на покупки за период, ₽ (необязательно)</span>
-                <NumberInput placeholder="Без лимита" value={answers.budget_rub} invalid={!!budgetErr} onChange={(v) => set('budget_rub', v)} />
-                {budgetErr && <span className="field-error">{budgetErr}</span>}
-              </label>
+              <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+                <label className="field">
+                  <span>Бюджет на покупки за период, ₽ (необязательно)</span>
+                  <NumberInput placeholder="Без лимита" value={answers.budget_rub} invalid={!!budgetErr} onChange={(v) => set('budget_rub', v)} />
+                  {budgetErr && <span className="field-error">{budgetErr}</span>}
+                </label>
+                <div className="chips" role="group" aria-label="Быстрый выбор бюджета">
+                  <Chip on={answers.budget_rub === null} onClick={() => set('budget_rub', null)}>
+                    Без лимита
+                  </Chip>
+                  {[3000, 5000, 7000, 10000].map((v) => (
+                    <Chip key={v} on={answers.budget_rub === v} onClick={() => set('budget_rub', v)}>
+                      {v.toLocaleString('ru-RU')} ₽
+                    </Chip>
+                  ))}
+                </div>
+              </div>
               <label className="switch-row">
                 <span className="grow">
                   <span className="option-title">Учитывать витамины</span>
