@@ -5,7 +5,7 @@ import { AppProvider, useApp } from './state/app';
 import { Icon } from './ui/icons';
 import type { IconName } from './ui/icons';
 import { Banner, Empty, Loading, Toasts } from './ui/kit';
-import { usePwaUpdate } from './lib/pwa';
+import { usePwaInstall, usePwaUpdate } from './lib/pwa';
 import { APP_NAME, NATIVE_BUILD } from './lib/config';
 
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -141,8 +141,9 @@ function ScrollTop() {
 }
 
 function Shell() {
-  const { ready, bootError, online, user, server } = useApp();
+  const { ready, bootError, online, user, server, toast } = useApp();
   const { needRefresh, update } = usePwaUpdate();
+  const { canInstall, install, dismiss } = usePwaInstall();
   const { pathname } = useLocation();
   // The questionnaire is a focused flow: no tab bar under its own Back / Next bar.
   const focus = pathname === '/start';
@@ -228,6 +229,32 @@ function Shell() {
             <Suspense fallback={null}>
               <UpdateBanner />
             </Suspense>
+          )}
+          {ready && canInstall && (pathname === '/profile' || pathname === '/account') && (
+            <div style={{ marginBottom: 14 }}>
+              <div className="banner install-card">
+                <Icon name="download" />
+                <div className="grow">
+                  <strong>Установить {APP_NAME}</strong>
+                  <div className="small muted">Отдельное окно и быстрый запуск с экрана устройства.</div>
+                </div>
+                <div className="row" style={{ ['--gap' as string]: '6px' }}>
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    onClick={async () => {
+                      const accepted = await install();
+                      if (accepted) toast(`${APP_NAME} установлен на устройство`, { tone: 'success' });
+                    }}
+                  >
+                    Установить
+                  </button>
+                  <button type="button" className="btn small ghost" onClick={dismiss} aria-label="Скрыть предложение установки">
+                    Скрыть
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
           {bootError && <Banner tone="error">{bootError}</Banner>}
           {!ready ? (
