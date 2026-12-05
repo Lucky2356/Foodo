@@ -58,6 +58,7 @@ export default function ShoppingPage() {
   const [detail, setDetail] = useState<Line | null>(null);
   const [editing, setEditing] = useState<ManualViewLine | null>(null);
   const [hideDone, setHideDone] = useState(false);
+  const [onlyNoPrice, setOnlyNoPrice] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [exporting, setExporting] = useState<string | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
@@ -223,6 +224,10 @@ export default function ShoppingPage() {
     return shoppingDepartments(catalog, extra);
   }, [catalog, view]);
 
+  const missingPricesCount = view?.totals.missing_prices.length ?? 0;
+  const anyPrice = Boolean(view?.lines.some((l) => l.price_kop !== null));
+  const effectiveOnlyNoPrice = onlyNoPrice && anyPrice && missingPricesCount > 0;
+
   const buckets = useMemo(() => {
     const map = new Map<string, DeptBucket>();
     const ensure = (dept: string): DeptBucket => {
@@ -239,6 +244,7 @@ export default function ShoppingPage() {
       b.totalCount += 1;
       if (done) b.doneCount += 1;
       if (hideDone && done) continue;
+      if (effectiveOnlyNoPrice && !(l.to_buy > 0 && !l.at_home && l.purchase_cost_kop === null)) continue;
       if (q && !normalizeSearch(l.name).includes(q)) continue;
       b.auto.push(l);
       b.visibleCount += 1;
@@ -250,12 +256,13 @@ export default function ShoppingPage() {
       b.totalCount += 1;
       if (done) b.doneCount += 1;
       if (hideDone && done) continue;
+      if (effectiveOnlyNoPrice) continue;
       if (q && !normalizeSearch(m.name).includes(q)) continue;
       b.manual.push(m);
       b.visibleCount += 1;
     }
     return departments.map((d) => map.get(d)).filter((b): b is DeptBucket => Boolean(b && b.visibleCount > 0));
-  }, [view, hideDone, q, departments]);
+  }, [view, hideDone, effectiveOnlyNoPrice, q, departments]);
 
   if (menuLoading) return <Loading />;
   if (!record)
@@ -278,7 +285,6 @@ export default function ShoppingPage() {
   const manualNames = view.state.manual_lines.map((m) => m.name);
   const changed = view.lines.filter((l) => l.changed).length;
   const budget = view.budget;
-  const anyPrice = view.lines.some((l) => l.price_kop !== null);
   const firstMissingProductId = view.lines.find((l) => l.to_buy > 0 && !l.at_home && l.purchase_cost_kop === null)?.product_id ?? view.lines[0]?.product_id ?? null;
   const members = household?.members ?? [];
   const allExpanded = buckets.every((b) => !collapsed.has(b.dept));
@@ -499,7 +505,17 @@ export default function ShoppingPage() {
             <input type="checkbox" role="switch" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
             <span className="small">Скрыть купленное</span>
           </label>
-          {buckets.length > 1 && !q && (
+          {anyPrice && missingPricesCount > 0 && (
+            <button
+              type="button"
+              className="chip small"
+              aria-pressed={effectiveOnlyNoPrice}
+              onClick={() => setOnlyNoPrice((v) => !v)}
+            >
+              Без цены ({missingPricesCount})
+            </button>
+          )}
+          {buckets.length > 1 && !q && !effectiveOnlyNoPrice && (
             <button type="button" className="btn ghost small" aria-expanded={allExpanded} onClick={toggleAllDepts}>
               {allExpanded ? 'Свернуть отделы' : 'Развернуть отделы'}
             </button>
@@ -520,10 +536,14 @@ export default function ShoppingPage() {
           </div>
         )}
       </div>
-      {buckets.length === 0 && (q || hideDone) ? (
+      {buckets.length === 0 && (q || hideDone || effectiveOnlyNoPrice) ? (
         <div className="card soft stack" style={{ alignItems: 'flex-start' }}>
           <p className="small muted" style={{ margin: 0 }}>
-            {q ? `По запросу «${query.trim()}» ничего не найдено.` : 'Все нужные позиции уже куплены или есть дома.'}
+            {q
+              ? `По запросу «${query.trim()}» ничего не найдено.`
+              : effectiveOnlyNoPrice
+                ? 'Скрытых позиций без цены нет.'
+                : 'Все нужные позиции уже куплены или есть дома.'}
           </p>
           <button
             type="button"
@@ -531,6 +551,7 @@ export default function ShoppingPage() {
             onClick={() => {
               setQuery('');
               setHideDone(false);
+              setOnlyNoPrice(false);
             }}
           >
             Показать весь список
@@ -541,14 +562,14 @@ export default function ShoppingPage() {
         <div className="shop-columns">
           {buckets.map((b) => {
             const allDone = b.doneCount === b.totalCount;
-            const isOpen = Boolean(q) || !collapsed.has(b.dept);
+            const isOpen = Boolean(q) || effectiveOnlyNoPrice || !collapsed.has(b.dept);
             return (
               <section key={b.dept} aria-label={b.dept}>
                 <details
                   className="shop-dept-box"
                   open={isOpen}
                   onToggle={(e) => {
-                    if (q) return;
+                    if (q || effectiveOnlyNoPrice) return;
                     const nowOpen = e.currentTarget.open;
                     setCollapsed((prev) => {
                       const next = new Set(prev);
