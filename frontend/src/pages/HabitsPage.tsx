@@ -9,16 +9,35 @@ import { addDaysIso, dayMonth, localDate, timeZoneName, weekdayShort } from '../
 import { num, plural } from '../lib/format';
 import { formatWaterTime, habitStreak, MAX_WATER_ML, parseWaterMl } from '../lib/habits';
 
+const WATER_GOAL_PRESETS = [1500, 2000, 2500, 3000] as const;
+
 function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) {
-  const { gateway, reportError, toast } = useApp();
+  const { gateway, reportError, toast, refreshHousehold } = useApp();
   const water = useLoad(() => gateway.water(member.id, 7), [gateway, member.id]);
   const [customMl, setCustomMl] = useState<number | null>(null);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [savingGoal, setSavingGoal] = useState(false);
   const tz = member.timezone ?? 'Europe/Moscow';
   const goal = member.water_goal_ml ?? 2000;
   const safeGoal = goal > 0 ? goal : 2000;
   const today = water.data?.today ?? localDate(tz);
   const total = water.data?.totals[today] ?? 0;
   const todayEntries = (water.data?.entries ?? []).filter((e) => e.local_date === today);
+
+  const updateWaterGoal = async (ml: number) => {
+    if (!canWrite || savingGoal) return;
+    setSavingGoal(true);
+    try {
+      await gateway.updateMember(member.id, { water_goal_ml: ml });
+      await refreshHousehold();
+      setEditingGoal(false);
+      toast(`Цель по воде: ${num(ml / 1000, 1)} л`, { tone: 'success' });
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setSavingGoal(false);
+    }
+  };
 
   const add = async (ml: number) => {
     if (!canWrite) return;
@@ -51,12 +70,35 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
           <span>{num(total / 1000, 2)} л</span>
         </div>
         <div className="grow">
-          <h2 className="h3">Вода сегодня</h2>
+          <div className="row between wrap" style={{ ['--gap' as string]: '6px' }}>
+            <h2 className="h3">Вода сегодня</h2>
+            {canWrite && (
+              <button type="button" className="btn ghost small" aria-expanded={editingGoal} onClick={() => setEditingGoal((v) => !v)}>
+                Изменить цель
+              </button>
+            )}
+          </div>
           <p className="muted small">
             Цель {num(safeGoal / 1000, 1)} л · день по времени: {timeZoneName(tz)}
           </p>
         </div>
       </div>
+      {editingGoal && canWrite && (
+        <div className="chips" role="group" aria-label="Цель по воде в день">
+          {WATER_GOAL_PRESETS.map((ml) => (
+            <button
+              type="button"
+              key={ml}
+              className="chip small"
+              disabled={savingGoal}
+              aria-pressed={safeGoal === ml}
+              onClick={() => void updateWaterGoal(ml)}
+            >
+              {num(ml / 1000, 1)} л
+            </button>
+          ))}
+        </div>
+      )}
       {water.error && (
         <Banner tone="error" icon="warn">
           {water.error}
@@ -203,6 +245,7 @@ export default function HabitsPage() {
   const today = localDate(member.timezone ?? 'Europe/Moscow');
   const days = Array.from({ length: 14 }, (_, i) => addDaysIso(today, i - 13));
   const mine = (habits.data ?? []).filter((h) => h.member_id === member.id);
+  const doneTodayCount = mine.filter((h) => h.marks.includes(today)).length;
   const totalRecentMarks = mine.reduce((sum, h) => sum + days.filter((d) => h.marks.includes(d)).length, 0);
   const remainingIdeas = HABIT_IDEAS.filter((idea) => !mine.some((h) => h.name.trim().toLowerCase() === idea.toLowerCase()));
   return (
@@ -218,7 +261,12 @@ export default function HabitsPage() {
       <section className="card stack">
         <div className="row between wrap">
           <h2 className="h3">Привычки</h2>
-          {mine.length > 0 && <span className="badge">Отметок за 14 дн.: {totalRecentMarks}</span>}
+          {mine.length > 0 && (
+            <div className="row wrap" style={{ ['--gap' as string]: '6px' }}>
+              <span className={`badge ${doneTodayCount === mine.length ? 'green' : ''}`}>Сегодня: {doneTodayCount}/{mine.length}</span>
+              <span className="badge">Отметок за 14 дн.: {totalRecentMarks}</span>
+            </div>
+          )}
         </div>
         {habits.error && (
           <Banner tone="error" icon="warn">
