@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog, PantryItem, Product, Recipe } from '../../engine';
-import { buildMissingManualLines, ingredientPantryMatch, recipePantryCoverage, similarRecipes } from '../recipePantry';
+import { buildMissingManualLines, formatRecipeIngredientsText, ingredientPantryMatch, recipePantryCoverage, similarRecipes } from '../recipePantry';
 
 const potato: Product = {
   id: 'potato',
@@ -181,6 +181,16 @@ describe('buildMissingManualLines', () => {
       makeId: () => `m-${++seq}`,
     });
     expect(skipped).toEqual([]);
+  });
+});
+
+describe('formatRecipeIngredientsText', () => {
+  it('formats scaled recipe ingredients and optional unit conversions as plain text', () => {
+    const text = formatRecipeIngredientsText(catalog.recipes.r1!, catalog, 4, { 0: 'kg' });
+    expect(text).toContain('Блюдо r1 (4 порции):');
+    expect(text).toContain('- Картофель — 0,6 кг');
+    expect(text).toContain('- Молоко — 400 мл');
+    expect(text).toContain('- Вода — 1 000 мл');
   });
 });
 
