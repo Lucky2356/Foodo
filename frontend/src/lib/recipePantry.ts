@@ -1,5 +1,6 @@
-import { cleanQty, toBase } from '../engine';
-import type { BaseUnit, Catalog, Ingredient, ManualLine, PantryItem, Product, Recipe } from '../engine';
+import { UNIT_NAMES, cleanQty, convertQuantity, toBase } from '../engine';
+import type { BaseUnit, Catalog, Ingredient, ManualLine, PantryItem, Product, Recipe, RecipeUnit } from '../engine';
+import { num, plural } from './format';
 import { guessDepartment, normalizeSearch } from './shopping';
 
 export interface IngredientPantryMatch {
@@ -133,6 +134,32 @@ export function buildMissingManualLines(params: {
     });
   }
   return lines;
+}
+
+/** Formats scaled recipe ingredients as a plain-text checklist ready to copy or share. */
+export function formatRecipeIngredientsText(
+  recipe: Recipe,
+  catalog: Catalog,
+  servings = recipe.servings,
+  units: Record<number, RecipeUnit> = {},
+): string {
+  const safeServings = servings > 0 ? servings : recipe.servings || 1;
+  const scale = recipe.servings > 0 ? safeServings / recipe.servings : 1;
+  const servStr = num(safeServings, Number.isInteger(safeServings) ? 0 : 1);
+  const header = `${recipe.name} (${servStr} ${Number.isInteger(safeServings) ? plural(safeServings, 'порция', 'порции', 'порций') : 'порции'}):`;
+  const lines = recipe.ingredients.map((ing, i) => {
+    const product = catalog.products[ing.product];
+    const name = product?.name ?? ing.product;
+    const rawQty = cleanQty(ing.qty * scale);
+    const chosenUnit = units[i] ?? ing.unit;
+    const converted = product ? convertQuantity(product, rawQty, ing.unit, chosenUnit) : null;
+    const qty = converted ? converted.qty : rawQty;
+    const unit = converted ? converted.unit : ing.unit;
+    const approx = converted?.approximate ? '≈ ' : '';
+    const qtyStr = qty >= 100 ? num(Math.round(qty)) : qty >= 10 ? num(qty, 1) : num(qty, 2);
+    return `- ${name} — ${approx}${qtyStr} ${UNIT_NAMES[unit] ?? unit}`;
+  });
+  return [header, ...lines].join('\n');
 }
 
 /** Picks up to `limit` other recipes from the same category (preferring recipes with photos). */

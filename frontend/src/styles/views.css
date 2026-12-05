@@ -568,3 +568,48 @@ progress.macro-bar::-moz-progress-bar {
     right: 24px;
   }
 }
+
+/* ===== Wave 3: Settings tabs & Day navigation header ====================== */
+
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.settings-tab:hover {
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.settings-tab[aria-current='page'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink, #fff);
+}
+
+.day-nav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.day-nav-head h2 {
+  margin: 0;
+}

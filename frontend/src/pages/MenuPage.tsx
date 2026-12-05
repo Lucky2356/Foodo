@@ -200,6 +200,7 @@ export default function MenuPage() {
   const menu = record.menu;
   const dates = [...new Set(menu.meals.map((m) => m.date))];
   const current = date ?? dates[0] ?? today;
+  const dayIndex = dates.indexOf(current);
   const end = addDaysIso(menu.start_date, menu.days - 1);
   // A family of one has no «Все»: show that person's calories right away.
   const viewer = members.length === 1 ? (members[0] as Member).id : who;
@@ -302,7 +303,31 @@ export default function MenuPage() {
               </button>
             ))}
           </div>
-          <h2>{humanDate(current, today)}</h2>
+          <div className="day-nav-head">
+            <h2>{humanDate(current, today)}</h2>
+            {dates.length > 1 && (
+              <div className="row" style={{ ['--gap' as string]: '4px' }}>
+                <button
+                  type="button"
+                  className="icon-btn small"
+                  disabled={dayIndex <= 0}
+                  aria-label="Предыдущий день"
+                  onClick={() => dayIndex > 0 && setDate(dates[dayIndex - 1] as string)}
+                >
+                  <Icon name="back" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn small"
+                  disabled={dayIndex < 0 || dayIndex >= dates.length - 1}
+                  aria-label="Следующий день"
+                  onClick={() => dayIndex >= 0 && dayIndex < dates.length - 1 && setDate(dates[dayIndex + 1] as string)}
+                >
+                  <Icon name="chevron" size={16} />
+                </button>
+              </div>
+            )}
+          </div>
           <div className="stack">
             {menu.slots.map((slot) => {
               const refs = dishRefs(menu, record.cooked_batches, current, slot).filter(memberFilter);
@@ -402,7 +427,7 @@ export default function MenuPage() {
               reportError(e);
             }
           }}
-          onRecipe={(id) => navigate(`/recipes/${id}`)}
+          onRecipe={(id, query = '') => navigate(`/recipes/${id}${query}`)}
         />
       )}
       {canWrite && adding && (
@@ -865,7 +890,7 @@ function DishSheet({
   onClose: () => void;
   runOp: (op: MenuOp, opts?: { undo?: MenuOp; message?: string }) => Promise<MenuRecord | null>;
   onCook: () => Promise<void>;
-  onRecipe: (id: string) => void;
+  onRecipe: (id: string, query?: string) => void;
 }) {
   const { gateway, reportError } = useApp();
   const { catalog: fullCatalog } = useFullCatalog();
@@ -915,6 +940,13 @@ function DishSheet({
 
   const visibleCandidates = showAllCands ? filteredCandidates : filteredCandidates.slice(0, 10);
   const eaters = Object.keys(ref.item.portions);
+  const dishTotalPortions = Math.max(0.25, Math.min(30, Object.values(ref.item.portions).reduce((s, n) => s + n, 0)));
+  const recipeQuery = (cook = false) => {
+    const params = new URLSearchParams({ portions: String(dishTotalPortions) });
+    if (ref.methodId) params.set('method', ref.methodId);
+    if (cook) params.set('cook', '1');
+    return `?${params.toString()}`;
+  };
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? 'удалённый участник';
   const moveTo = (d: string, s: string) =>
     void runOp(
@@ -955,9 +987,14 @@ function DishSheet({
         </div>
         <div className="row wrap">
           {recipe && (
-            <button className="btn" onClick={() => onRecipe(recipe.id)}>
-              <Icon name="book" size={18} /> Рецепт
-            </button>
+            <>
+              <button className="btn" onClick={() => onRecipe(recipe.id, recipeQuery(false))}>
+                <Icon name="book" size={18} /> Рецепт
+              </button>
+              <button className="btn primary" onClick={() => onRecipe(recipe.id, recipeQuery(true))}>
+                <Icon name="play" size={18} /> Готовить
+              </button>
+            </>
           )}
           {canWrite && (
             <>

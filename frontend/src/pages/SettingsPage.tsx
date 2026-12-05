@@ -12,10 +12,7 @@ import { PriceSheet } from '../ui/PriceSheet';
 import { dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { num, plural, rub } from '../lib/format';
 import { budgetError, macroToleranceError } from '../lib/numbers';
-
-const PRICE_UNITS: Record<string, string> = { g: 'г', kg: 'кг', ml: 'мл', l: 'л', pcs: 'шт.' };
-/** «за 900 г», «за 1 кг» */
-const pricePer = (size: number, unit: string) => `за ${num(size, 3)} ${PRICE_UNITS[unit] ?? unit}`;
+import { normalizeSearch } from '../lib/shopping';
 import { SLOT_NAMES } from '../lib/recipes';
 import { fetchPriceSourcesStatus } from '../data/prices';
 import type { PriceSourceStatus } from '../data/prices';
@@ -29,6 +26,11 @@ import {
   storedTheme,
 } from '../lib/theme';
 import type { TextScaleChoice, ThemeChoice } from '../lib/theme';
+
+const PRICE_UNITS: Record<string, string> = { g: 'г', kg: 'кг', ml: 'мл', l: 'л', pcs: 'шт.' };
+/** «за 900 г», «за 1 кг» */
+const pricePer = (size: number, unit: string) => `за ${num(size, 3)} ${PRICE_UNITS[unit] ?? unit}`;
+const BUDGET_PRESETS = [3000, 5000, 7000, 10000, 15000] as const;
 
 // Android app only (not part of the web builds).
 const AppUpdatesSection = NATIVE_BUILD ? lazy(() => import('../native/AppUpdatesSection')) : null;
@@ -58,6 +60,15 @@ const SECTION_TITLES: Record<SettingsSection, { title: string; subtitle: string 
   look: { title: 'Оформление', subtitle: 'Тема, крупный текст и плавность интерфейса.' },
   app: { title: 'Обновления приложения', subtitle: 'Новые версии приложения для Android.' },
 };
+
+const SECTION_TABS: { id: SettingsSection; label: string }[] = [
+  { id: 'menu', label: 'Меню' },
+  { id: 'kitchen', label: 'Готовка' },
+  { id: 'food', label: 'Питание' },
+  { id: 'shopping', label: 'Покупки и цены' },
+  { id: 'look', label: 'Оформление' },
+  ...(AppUpdatesSection ? [{ id: 'app' as const, label: 'Приложение' }] : []),
+];
 
 // Older links (#store, #budget, #prices, #app-updates) lead to the screen that now holds them.
 const HASH_SECTIONS: Record<string, SettingsSection> = { store: 'shopping', budget: 'shopping', prices: 'shopping', 'app-updates': 'app' };
@@ -196,6 +207,13 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
       <Link to="/profile" className="btn ghost small" style={{ alignSelf: 'flex-start' }}>
         <Icon name="back" size={16} /> Профиль
       </Link>
+      <nav className="settings-tabs" aria-label="Разделы настроек">
+        {SECTION_TABS.map((tab) => (
+          <Link key={tab.id} to={`/settings/${tab.id}`} className="settings-tab" aria-current={section === tab.id ? 'page' : undefined}>
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
       <PageHead
         eyebrow="Настройки"
         title={head.title}
@@ -689,6 +707,11 @@ function BudgetSection({
     if (value === 0) setValue(null); // the field shows «Без лимита», not a puzzling «0»
     if (limit !== plan.budget.limit_kop) setPlan({ budget: { ...plan.budget, limit_kop: limit } });
   };
+  const applyPreset = (presetRub: number | null) => {
+    setValue(presetRub);
+    const limit = presetRub === null || presetRub <= 0 ? null : Math.round(presetRub * 100);
+    if (limit !== plan.budget.limit_kop) setPlan({ budget: { ...plan.budget, limit_kop: limit } });
+  };
   const commitRef = useRef(commit);
   commitRef.current = commit;
 
@@ -725,6 +748,16 @@ function BudgetSection({
           }}
         />
       </Field>
+      <div className="chips" role="group" aria-label="Быстрый выбор бюджета">
+        <Chip on={value === null} onClick={() => applyPreset(null)}>
+          Без лимита
+        </Chip>
+        {BUDGET_PRESETS.map((p) => (
+          <Chip key={p} on={value === p} onClick={() => applyPreset(p)}>
+            {num(p)} ₽
+          </Chip>
+        ))}
+      </div>
       <p className="muted small">Если известны не все цены, напишем «Бюджет не подтверждён», а не «укладывается».</p>
     </section>
   );
@@ -737,10 +770,17 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
   const { data, reload } = useLoad(() => gateway.listPrices(), [gateway, household?.store_chain_id, household?.city?.id]);
   const [open, setOpen] = useState(Boolean(prefill) && canWrite);
   const [importOpen, setImportOpen] = useState(false);
+  const [priceQuery, setPriceQuery] = useState('');
   const chainsLoad = useLoad(() => loadChains(), []);
   const chainNames = useMemo(() => new Map((chainsLoad.data ?? []).map((c) => [c.id, c.name])), [chainsLoad.data]);
   const own = data?.own ?? [];
   const publicEntries = (data?.profile.entries ?? []).filter((e) => e.kind && !['manual', 'receipt'].includes(e.kind));
+  const pq = normalizeSearch(priceQuery);
+  const productName = (id: string) => catalog.products[id]?.name ?? id;
+  const filteredOwn = pq ? own.filter((p) => normalizeSearch(productName(p.product_id)).includes(pq)) : own;
+  const filteredPublic = pq ? publicEntries.filter((p) => normalizeSearch(productName(p.product_id)).includes(pq)) : publicEntries;
+  const showSearch = own.length + publicEntries.length > 4;
+
   return (
     <section className="card stack" id="prices">
       <div className="row between wrap">
@@ -760,78 +800,106 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
         Если знаете цену — введите её или загрузите из CSV/JSON, она всегда важнее. Без своей цены берём цену выбранного магазина в вашем городе, а если её нет — среднюю цену Росстата (она помечается как оценка).
       </p>
       {own.length === 0 && publicEntries.length === 0 && <Banner icon="info">Пока цен нет — итог покупок будет неполным. Добавьте цены самых частых продуктов.</Banner>}
-      {own.length > 0 && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Продукт</th>
-                <th>Цена</th>
-                <th>Дата</th>
-                {canWrite && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {own.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    {catalog.products[p.product_id]?.name ?? p.product_id}
-                    {p.available === false && <span className="muted tiny" style={{ display: 'block' }}>нет в наличии</span>}
-                  </td>
-                  <td className="num">
-                    {rub(p.price_kop)} {pricePer(p.package_size, p.package_unit)}
-                  </td>
-                  <td className="small">
-                    {dayMonth(p.date)}
-                    <span className="muted" style={{ display: 'block' }}>
-                      {p.chain_id ? (chainNames.get(p.chain_id) ?? p.chain_id) : 'любой магазин'}
-                      {p.source && p.source !== 'вручную' ? ` · ${p.source}` : ''}
-                    </span>
-                  </td>
-                  {canWrite && (
-                    <td>
-                      <button
-                        className="icon-btn small"
-                        aria-label={`Удалить цену: ${catalog.products[p.product_id]?.name ?? p.product_id}`}
-                        onClick={async () => {
-                          try {
-                            await gateway.deletePrice(p.id);
-                            reload();
-                          } catch (e) {
-                            reportError(e);
-                          }
-                        }}
-                      >
-                        <Icon name="trash" size={16} />
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {showSearch && (
+        <div className="search">
+          <Icon name="search" size={18} />
+          <input
+            type="search"
+            className="input"
+            placeholder="Найти продукт в ценах…"
+            value={priceQuery}
+            onChange={(e) => setPriceQuery(e.target.value)}
+            aria-label="Поиск по ценам"
+          />
+          {priceQuery && (
+            <button type="button" className="icon-btn small search-clear" onClick={() => setPriceQuery('')} aria-label="Очистить поиск цен">
+              <Icon name="close" size={16} />
+            </button>
+          )}
         </div>
       )}
-      {publicEntries.length > 0 && (
-        <details>
-          <summary style={{ cursor: 'pointer', fontWeight: 650 }}>Цены из открытых источников: {publicEntries.length}</summary>
+      {own.length > 0 && (
+        filteredOwn.length > 0 ? (
           <div className="table-wrap">
             <table className="table">
+              <thead>
+                <tr>
+                  <th>Продукт</th>
+                  <th>Цена</th>
+                  <th>Дата</th>
+                  {canWrite && <th />}
+                </tr>
+              </thead>
               <tbody>
-                {publicEntries.map((p) => (
-                  <tr key={p.product_id}>
-                    <td>{catalog.products[p.product_id]?.name ?? p.product_id}</td>
+                {filteredOwn.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      {productName(p.product_id)}
+                      {p.available === false && <span className="muted tiny" style={{ display: 'block' }}>нет в наличии</span>}
+                    </td>
                     <td className="num">
                       {rub(p.price_kop)} {pricePer(p.package_size, p.package_unit)}
                     </td>
-                    <td className="small muted">
-                      {KIND_NAMES[p.kind ?? ''] ?? p.source}, {dayMonth(p.date)}
+                    <td className="small">
+                      {dayMonth(p.date)}
+                      <span className="muted" style={{ display: 'block' }}>
+                        {p.chain_id ? (chainNames.get(p.chain_id) ?? p.chain_id) : 'любой магазин'}
+                        {p.source && p.source !== 'вручную' ? ` · ${p.source}` : ''}
+                      </span>
                     </td>
+                    {canWrite && (
+                      <td>
+                        <button
+                          className="icon-btn small"
+                          aria-label={`Удалить цену: ${productName(p.product_id)}`}
+                          onClick={async () => {
+                            try {
+                              await gateway.deletePrice(p.id);
+                              reload();
+                            } catch (e) {
+                              reportError(e);
+                            }
+                          }}
+                        >
+                          <Icon name="trash" size={16} />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        ) : (
+          <p className="muted small">В ваших ценах по запросу «{priceQuery.trim()}» ничего не нашлось.</p>
+        )
+      )}
+      {publicEntries.length > 0 && (
+        <details open={Boolean(pq) || undefined}>
+          <summary style={{ cursor: 'pointer', fontWeight: 650 }}>
+            Цены из открытых источников: {pq ? `${filteredPublic.length} из ${publicEntries.length}` : publicEntries.length}
+          </summary>
+          {filteredPublic.length > 0 ? (
+            <div className="table-wrap">
+              <table className="table">
+                <tbody>
+                  {filteredPublic.map((p) => (
+                    <tr key={p.product_id}>
+                      <td>{productName(p.product_id)}</td>
+                      <td className="num">
+                        {rub(p.price_kop)} {pricePer(p.package_size, p.package_unit)}
+                      </td>
+                      <td className="small muted">
+                        {KIND_NAMES[p.kind ?? ''] ?? p.source}, {dayMonth(p.date)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="muted small" style={{ marginTop: 8 }}>По запросу «{priceQuery.trim()}» открытых цен не нашлось.</p>
+          )}
         </details>
       )}
       {open && canWrite && (
