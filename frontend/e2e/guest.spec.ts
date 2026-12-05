@@ -443,7 +443,7 @@ test.describe('guest mode (static site, no server)', () => {
     // Account backup stats & About jump nav
     await page.goto('./#/account');
     const stats = page.getByLabel('Сохранено локально');
-    await expect(stats).toContainText('Участников: 1');
+    await expect(stats).toContainText('Участников: 2');
     await expect(stats).toContainText('Меню: 1');
     await expect(stats).toContainText('Остатки: 2');
     await noHorizontalScroll(page);
