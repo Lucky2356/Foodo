@@ -266,6 +266,41 @@ test.describe('guest mode (static site, no server)', () => {
     expect(backup.every((b) => b.method_id !== 'oven' && b.method_id !== 'airfryer' && b.method_id !== 'microwave')).toBe(true);
     expect(backup.some((b) => ['syrniki', 'kotlety-iz-indeyki', 'pirog-s-kapustoy', 'lenivye-golubtsy'].includes(b.recipe_id))).toBe(false);
   });
+
+  test('recipes URL filters, active chips, quick add-to-menu & editor live nutrition + reorderable steps work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto('./#/recipes/new');
+    const picker = page.getByRole('combobox', { name: 'Добавить ингредиент' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await page.getByRole('option', { name: /Картофель/ }).first().click();
+    await page.locator('input[aria-label^="Количество:"]').first().fill('400');
+    await expect(page.getByText('На 1 порцию (предварительно)')).toBeVisible();
+    await page.getByLabel('Шаг 1').fill('Почистить');
+    await page.getByRole('button', { name: 'Добавить шаг' }).click();
+    await page.getByLabel('Шаг 2').fill('Сварить');
+    await page.getByRole('button', { name: 'Шаг 2 вверх' }).click();
+    await expect(page.getByLabel('Шаг 1')).toHaveValue('Сварить');
+    await noHorizontalScroll(page);
+
+    await onboard(page);
+    await page.goto('./#/recipes');
+    await page.getByRole('button', { name: /^Фильтры/ }).click();
+    await page.getByRole('button', { name: 'до 30 мин' }).click();
+    await page.getByRole('button', { name: /^Показать \d+/ }).click();
+    await expect(page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' })).toBeVisible();
+    await page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' }).click();
+    await expect(page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'В меню', exact: true }).first().click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole('button', { name: 'Добавить в меню' }).click();
+    await expect(page.getByText(/добавлено в меню/)).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
