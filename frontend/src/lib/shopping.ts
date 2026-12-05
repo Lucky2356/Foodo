@@ -24,8 +24,26 @@ const HOUSEHOLD_KEYWORDS = [
 export const HOUSEHOLD_DEPARTMENT = 'Хозтовары';
 export const FALLBACK_DEPARTMENT = 'Другое';
 
+export const QUICK_SHOPPING_PRESETS: readonly string[] = [
+  'Молоко',
+  'Хлеб',
+  'Яйца',
+  'Питьевая вода',
+  'Салфетки',
+  'Губки для посуды',
+  'Чай',
+  'Кофе',
+];
+
 export function normalizeSearch(value: string): string {
   return value.trim().toLowerCase().replace(/ё/g, 'е');
+}
+
+/** Checks whether a line with a matching normalized name is already present. */
+export function hasManualItemName(existingNames: string[], candidate: string): boolean {
+  const norm = normalizeSearch(candidate);
+  if (!norm) return false;
+  return existingNames.some((n) => normalizeSearch(n) === norm);
 }
 
 function searchTokens(value: string): string[] {
