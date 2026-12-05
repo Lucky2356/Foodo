@@ -504,6 +504,74 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.locator('.hero').getByText('готово')).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('wave 3: menu day arrows, DishSheet scaled cook, RecipePage copy/reset, Settings tabs/budget presets, ProductPicker clear/empty & PriceSheet preview work at 360 px', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // Menu day prev/next navigation + DishSheet direct Готовить launch
+    const dayHeading = page.locator('.day-nav-head h2');
+    const firstDayText = await dayHeading.innerText();
+    await page.getByRole('button', { name: 'Следующий день' }).click();
+    await expect(dayHeading).not.toHaveText(firstDayText);
+    await page.getByRole('button', { name: 'Предыдущий день' }).click();
+    await expect(dayHeading).toHaveText(firstDayText);
+    await noHorizontalScroll(page);
+
+    await page.getByRole('button', { name: 'Ещё', exact: true }).first().click();
+    const dishDlg = page.getByRole('dialog');
+    await dishDlg.getByRole('button', { name: 'Готовить', exact: true }).click();
+    await expect(page).toHaveURL(/#\/recipes\/.+\?.*cook=1/);
+    const cookDlg = page.getByRole('dialog');
+    await expect(cookDlg.getByText(/^Шаг 1 из \d+/)).toBeVisible();
+    await cookDlg.getByRole('button', { name: 'Закрыть режим готовки' }).click();
+
+    // RecipePage scaling reset & copy ingredients + step reset
+    await page.getByRole('button', { name: 'Увеличить: Порции' }).click();
+    const resetServingsBtn = page.getByRole('button', { name: 'Сбросить порции' });
+    await expect(resetServingsBtn).toBeVisible();
+    await resetServingsBtn.click();
+    await expect(resetServingsBtn).toHaveCount(0);
+    await page.getByRole('button', { name: 'Скопировать' }).click();
+    await expect(page.getByText('Ингредиенты скопированы в буфер обмена')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // Settings quick section tabs, budget presets, ProductPicker clear/empty & PriceSheet live per-unit preview
+    await page.goto('./#/settings/menu');
+    const tabs = page.getByRole('navigation', { name: 'Разделы настроек' });
+    await tabs.getByRole('link', { name: 'Питание' }).click();
+    await expect(page).toHaveURL(/#\/settings\/food$/);
+    await tabs.getByRole('link', { name: 'Покупки и цены' }).click();
+    await expect(page).toHaveURL(/#\/settings\/shopping$/);
+    await page.getByRole('group', { name: 'Быстрый выбор бюджета' }).getByRole('button', { name: '5 000 ₽' }).click();
+    await expect(page.getByLabel('Сколько готовы потратить на всё меню, ₽')).toHaveValue('5000');
+
+    await page.getByRole('button', { name: 'Цена', exact: true }).click();
+    const priceDlg = page.getByRole('dialog');
+    const picker = priceDlg.getByRole('combobox', { name: 'Продукт' });
+    await picker.click();
+    await picker.fill('несуществующийпродукт999');
+    await expect(priceDlg.getByText('Ничего не нашлось')).toBeVisible();
+    await priceDlg.getByRole('button', { name: 'Очистить продукт' }).click();
+    await picker.fill('Картофель');
+    await priceDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await priceDlg.getByLabel('Цена, ₽').fill('90');
+    const sizeInput = priceDlg.getByLabel(/Размер упаковки|Цена за/);
+    await sizeInput.fill('500');
+    await expect(priceDlg.getByText(/≈ 180 ₽ за 1 кг/)).toBeVisible();
+    await priceDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText(/Цена сохранена/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // Shopping missing-price filter toggle
+    await page.goto('./#/shopping');
+    const noPriceBtn = page.getByRole('button', { name: /^Без цены \(\d+\)$/ });
+    await expect(noPriceBtn).toBeVisible();
+    await noPriceBtn.click();
+    await expect(noPriceBtn).toHaveAttribute('aria-pressed', 'true');
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
