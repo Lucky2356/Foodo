@@ -10,9 +10,9 @@ import { Banner, Chip, Loading, RecipeCover } from '../ui/kit';
 import { Illustration } from '../ui/illustrations';
 import { APP_NAME, STATIC_BUILD } from '../lib/config';
 import { addDaysIso, dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
-import { kcal, num, plural, rub } from '../lib/format';
+import { kcal, minutes, num, plural, rub } from '../lib/format';
 import { habitStreak } from '../lib/habits';
-import { SLOT_NAMES } from '../lib/recipes';
+import { SLOT_NAMES, summarize } from '../lib/recipes';
 import { cookingPlan } from '../lib/cooking';
 
 const FEATURES: { icon: IconName; title: string; text: string }[] = [
@@ -59,7 +59,8 @@ function Landing() {
           </Link>
         </div>
         <p className="muted small" style={{ marginTop: 18 }}>
-          Короткая анкета: семья, цель, запреты и вкусы — и меню готово. Данные остаются на этом устройстве{STATIC_BUILD ? '' : ', аккаунт — по желанию'}.
+          Короткая анкета: семья, цель, запреты и вкусы — и меню готово. Данные остаются на этом устройстве{STATIC_BUILD ? '' : ', аккаунт — по желанию'}.{' '}
+          <Link to="/account">Восстановить из резервной копии</Link>.
         </p>
       </section>
       {dishes.length > 0 && (
@@ -234,6 +235,7 @@ function Dashboard() {
   const first = members[0] as Member;
   const activeMember = members.find((m) => m.id === selectedId) ?? first;
   const menu = record?.menu;
+  const cookedSet = new Set(record?.cooked_batches ?? []);
   const inRange = menu ? menu.meals.some((m) => m.date === today) : false;
   const date = inRange ? today : (menu?.start_date ?? today);
   const meals = menu ? menu.meals.filter((m) => m.date === date) : [];
@@ -315,6 +317,7 @@ function Dashboard() {
                 const visible = forActive.length > 0 ? forActive : meal.items;
                 const firstItem = visible[0];
                 const r = firstItem ? recipeOf(firstItem.batch_id) : undefined;
+                const cooked = firstItem ? cookedSet.has(firstItem.batch_id) : false;
                 const extraItems = visible.slice(1);
                 return (
                   <div key={meal.slot} className="row" style={{ alignItems: 'baseline' }}>
@@ -323,9 +326,16 @@ function Dashboard() {
                     </span>
                     <div className="grow stack" style={{ ['--gap' as string]: '4px' }}>
                       <div className="row between" style={{ ['--gap' as string]: '8px' }}>
-                        <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
-                          {r ? r.name : 'нет подходящего блюда'}
-                        </Link>
+                        <span className="row wrap" style={{ ['--gap' as string]: '6px', minWidth: 0 }}>
+                          <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
+                            {r ? r.name : 'нет подходящего блюда'}
+                          </Link>
+                          {cooked && (
+                            <span className="badge green tiny" style={{ padding: '2px 7px' }}>
+                              <Icon name="check" size={12} /> готово
+                            </span>
+                          )}
+                        </span>
                         {r && (
                           <Link
                             to={`/recipes/${r.id}?cook=1`}
@@ -415,6 +425,7 @@ function Dashboard() {
                 const chosen = forActive[0] ?? meal.items[0];
                 const r = chosen ? recipeOf(chosen.batch_id) : undefined;
                 if (!r) return null;
+                const s = summarize(catalog, r);
                 return (
                   <Link key={`${meal.date}-${meal.slot}`} to={`/recipes/${r.id}`} className="card card-link recipe-card">
                     <div className="cover">
@@ -425,6 +436,16 @@ function Dashboard() {
                         {humanDate(meal.date, today)} · {SLOT_NAMES[meal.slot]}
                       </span>
                       <h3>{r.name}</h3>
+                      <div className="meta" style={{ marginTop: 4 }}>
+                        <span>
+                          <Icon name="clock" size={14} />
+                          {minutes(s.totalMin)}
+                        </span>
+                        <span>
+                          <Icon name="flame" size={14} />
+                          {kcal(s.perServing.kcal.value)}
+                        </span>
+                      </div>
                     </div>
                   </Link>
                 );
