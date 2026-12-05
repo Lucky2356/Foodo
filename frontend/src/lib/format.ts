@@ -57,6 +57,33 @@ export function quantity(value: number, unit: string): string {
   return `${num(value, value < 10 ? 1 : 0)} ${name}`;
 }
 
+/** Readable unit-price equivalent for PriceSheet (e.g. 90 ₽ за 900 г → «≈ 100 ₽ за 1 кг»). */
+export function unitPriceLabel(priceRub: number | null, packageSize: number | null, packageUnit: string): string | null {
+  if (priceRub === null || packageSize === null || !Number.isFinite(priceRub) || !Number.isFinite(packageSize)) return null;
+  if (priceRub <= 0 || packageSize <= 0) return null;
+  if (packageUnit === 'g') {
+    const perKg = (priceRub / packageSize) * 1000;
+    return `≈ ${rub(Math.round(perKg * 100))} за 1 кг`;
+  }
+  if (packageUnit === 'ml') {
+    const perL = (priceRub / packageSize) * 1000;
+    return `≈ ${rub(Math.round(perL * 100))} за 1 л`;
+  }
+  if (packageUnit === 'kg' && Math.abs(packageSize - 1) > 1e-6) {
+    const perKg = priceRub / packageSize;
+    return `≈ ${rub(Math.round(perKg * 100))} за 1 кг`;
+  }
+  if (packageUnit === 'l' && Math.abs(packageSize - 1) > 1e-6) {
+    const perL = priceRub / packageSize;
+    return `≈ ${rub(Math.round(perL * 100))} за 1 л`;
+  }
+  if (packageUnit === 'pcs' && Math.abs(packageSize - 1) > 1e-6) {
+    const perPc = priceRub / packageSize;
+    return `≈ ${rub(Math.round(perPc * 100))} за 1 шт.`;
+  }
+  return null;
+}
+
 /** «Сегодня» → «сегодня» for use after a comma. */
 export function lowerFirst(text: string): string {
   return text ? text[0]!.toLowerCase() + text.slice(1) : text;
