@@ -20,8 +20,15 @@ import { SLOT_NAMES } from '../lib/recipes';
 import { fetchPriceSourcesStatus } from '../data/prices';
 import type { PriceSourceStatus } from '../data/prices';
 import { NATIVE_BUILD } from '../lib/config';
-import { applyTheme, storedTheme } from '../lib/theme';
-import type { ThemeChoice } from '../lib/theme';
+import {
+  applyReducedMotion,
+  applyTextScale,
+  applyTheme,
+  storedReducedMotion,
+  storedTextScale,
+  storedTheme,
+} from '../lib/theme';
+import type { TextScaleChoice, ThemeChoice } from '../lib/theme';
 
 // Android app only (not part of the web builds).
 const AppUpdatesSection = NATIVE_BUILD ? lazy(() => import('../native/AppUpdatesSection')) : null;
@@ -48,12 +55,18 @@ const SECTION_TITLES: Record<SettingsSection, { title: string; subtitle: string 
   kitchen: { title: 'Готовка', subtitle: 'Насколько сложные блюда предлагать, что есть на кухне и сколько времени готовить.' },
   food: { title: 'Питание', subtitle: 'Какие блюда чаще попадают в меню. Запреты и аллергены задаются у каждого человека в семье.' },
   shopping: { title: 'Покупки и цены', subtitle: 'Город и магазин для цен, бюджет на покупки и свои цены.' },
-  look: { title: 'Оформление', subtitle: 'Светлая или тёмная тема.' },
+  look: { title: 'Оформление', subtitle: 'Тема, крупный текст и плавность интерфейса.' },
   app: { title: 'Обновления приложения', subtitle: 'Новые версии приложения для Android.' },
 };
 
 // Older links (#store, #budget, #prices, #app-updates) lead to the screen that now holds them.
 const HASH_SECTIONS: Record<string, SettingsSection> = { store: 'shopping', budget: 'shopping', prices: 'shopping', 'app-updates': 'app' };
+
+const THEME_CARDS: { value: ThemeChoice; title: string; subtitle: string; preview: 'system' | 'light' | 'dark' }[] = [
+  { value: 'system', title: 'Как в системе', subtitle: 'Подстраивается под устройство', preview: 'system' },
+  { value: 'light', title: 'Светлая', subtitle: 'Кремовый фон, зелень и манго', preview: 'light' },
+  { value: 'dark', title: 'Тёмная', subtitle: 'Глубокий чёрный и манго', preview: 'dark' },
+];
 
 export default function SettingsPage() {
   const { section } = useParams();
@@ -72,6 +85,8 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   const [macroTol, setMacroTol] = useState<number | null>(household?.settings?.plan?.tolerances?.macro_pct ?? 20);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme());
+  const [textScale, setTextScale] = useState<TextScaleChoice>(storedTextScale());
+  const [reducedMotion, setReducedMotion] = useState<boolean>(storedReducedMotion());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef<HouseholdSettings | null>(null);
   const pendingBudgetRef = useRef<(() => number | null | undefined) | null>(null);
@@ -498,23 +513,60 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
       )}
 
       {section === 'look' && (
-        <section className="card stack">
-          <h2 className="h3">Тема</h2>
-          <Segmented<ThemeChoice>
-            label="Тема"
-            value={theme}
-            onChange={(t) => {
-              setTheme(t);
-              applyTheme(t);
-            }}
-            options={[
-              { value: 'system', label: 'Как в системе' },
-              { value: 'light', label: 'Светлая' },
-              { value: 'dark', label: 'Тёмная' },
-            ]}
-          />
-          <p className="muted small">«Как в системе» — тема переключается вместе с настройкой телефона или компьютера.</p>
-        </section>
+        <div className="stack" style={{ ['--gap' as string]: '16px' }}>
+          <section className="card stack">
+            <h2 className="h3">Тема</h2>
+            <div className="theme-preview-grid" role="group" aria-label="Выбор темы">
+              {THEME_CARDS.map((card) => {
+                const activeTheme = theme === card.value;
+                return (
+                  <button
+                    key={card.value}
+                    type="button"
+                    className={`option-card theme-choice-card${activeTheme ? ' on' : ''}`}
+                    aria-pressed={activeTheme}
+                    onClick={() => {
+                      setTheme(card.value);
+                      applyTheme(card.value);
+                    }}
+                  >
+                    <span className={`theme-swatch swatch-${card.preview}`} aria-hidden="true">
+                      <span className="swatch-bar" />
+                      <span className="swatch-pill" />
+                    </span>
+                    <span className="grow">
+                      <span className="option-title">{card.title}</span>
+                      <span className="option-text">{card.subtitle}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="muted small">Настройки оформления сохраняются на этом устройстве.</p>
+          </section>
+          <section className="card stack">
+            <h2 className="h3">Удобство чтения</h2>
+            <Switch
+              checked={textScale === 'large'}
+              onChange={(on) => {
+                const next: TextScaleChoice = on ? 'large' : 'normal';
+                setTextScale(next);
+                applyTextScale(next);
+              }}
+              label="Крупный текст"
+              hint="Увеличивает шрифт на всех экранах — удобно на кухне и на небольшом экране"
+            />
+            <Switch
+              checked={reducedMotion}
+              onChange={(on) => {
+                setReducedMotion(on);
+                applyReducedMotion(on);
+              }}
+              label="Уменьшить анимацию"
+              hint="Отключает плавные переходы и появление карточек"
+            />
+          </section>
+        </div>
       )}
 
       {section === 'app' && AppUpdatesSection && (

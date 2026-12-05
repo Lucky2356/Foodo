@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import type { Member, MemberReport, Recipe } from '../engine';
+import type { HabitView } from '../data/types';
 import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
@@ -9,7 +10,8 @@ import { Banner, Chip, Loading, RecipeCover } from '../ui/kit';
 import { Illustration } from '../ui/illustrations';
 import { APP_NAME, STATIC_BUILD } from '../lib/config';
 import { addDaysIso, dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
-import { kcal, num, plural } from '../lib/format';
+import { kcal, num, plural, rub } from '../lib/format';
+import { habitStreak } from '../lib/habits';
 import { SLOT_NAMES } from '../lib/recipes';
 import { cookingPlan } from '../lib/cooking';
 
@@ -114,7 +116,15 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
     try {
       await gateway.addWater(member.id, ml);
       water.reload();
-      toast(`+${ml} мл воды`, { tone: 'success' });
+      toast(`+${ml} мл воды`, {
+        tone: 'success',
+        undo: async () => {
+          const fresh = await gateway.water(member.id, 1);
+          const last = fresh.entries.find((e) => e.amount_ml === ml && e.local_date === fresh.today);
+          if (last) await gateway.deleteWater(last.id);
+          water.reload();
+        },
+      });
     } catch (e) {
       reportError(e);
     }
@@ -151,6 +161,62 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
   );
 }
 
+function HabitsQuick({ member, canWrite }: { member: Member; canWrite: boolean }) {
+  const { gateway, reportError } = useApp();
+  const habits = useLoad(() => gateway.habits(), [gateway]);
+  const today = localDate(member.timezone ?? deviceTimeZone());
+  const mine = (habits.data ?? []).filter((h) => h.member_id === member.id);
+
+  const toggleHabit = async (h: HabitView) => {
+    if (!canWrite) return;
+    const done = h.marks.includes(today);
+    const marks = done ? h.marks.filter((d) => d !== today) : [...h.marks, today].sort();
+    habits.setData((habits.data ?? []).map((x) => (x.id === h.id ? { ...x, marks } : x)));
+    try {
+      await gateway.markHabit(h.id, today, !done);
+    } catch (e) {
+      reportError(e);
+    }
+    habits.reload();
+  };
+
+  return (
+    <div className="card span-4 stack" style={{ ['--gap' as string]: '10px' }}>
+      <div className="row between">
+        <h3>Привычки сегодня</h3>
+        <Link to="/habits" className="small">
+          {mine.length > 0 ? 'Все 14 дней' : 'Добавить'}
+        </Link>
+      </div>
+      {mine.length === 0 ? (
+        <p className="muted small">Пока нет привычек для участника «{member.name}». Добавьте свои или выберите из готовых идей.</p>
+      ) : (
+        <div className="grid home-habits-grid">
+          {mine.slice(0, 4).map((h) => {
+            const done = h.marks.includes(today);
+            const streak = habitStreak(h.marks, today);
+            return (
+              <label key={h.id} className={`home-habit-item${done ? ' is-done' : ''}`}>
+                <input
+                  type="checkbox"
+                  className="check"
+                  checked={done}
+                  disabled={!canWrite}
+                  onChange={() => void toggleHabit(h)}
+                />
+                <span className="grow small" style={{ fontWeight: 600 }}>
+                  {h.name}
+                </span>
+                {streak > 0 && <span className="badge green">{streak} дн.</span>}
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Dashboard() {
   const { household, canWrite, catalog, gateway } = useApp();
   const navigate = useNavigate();
@@ -158,6 +224,8 @@ function Dashboard() {
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const [report, setReport] = useState<MemberReport[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const pantry = useLoad(() => gateway.listPantry(), [gateway]);
+  const shopping = useLoad(() => (record ? gateway.getShopping(record.id) : Promise.resolve(null)), [gateway, record?.id, record?.shopping_revision, record?.revision]);
   useEffect(() => {
     if (record) gateway.getReport(record.id).then(setReport).catch(() => setReport(null));
   }, [record, gateway]);
@@ -176,6 +244,19 @@ function Dashboard() {
   };
   const day = memberToday(report, activeMember.id, date);
   const cookToday = record ? (cookingPlan(record.menu, record.cooked_batches).find((d) => d.date === today)?.tasks.filter((t) => !t.cooked).length ?? 0) : 0;
+
+  const pantryItems = pantry.data ?? [];
+  const expiredCount = pantryItems.filter((item) => item.expires && item.expires < today).length;
+  const soonDeadline = addDaysIso(today, 3);
+  const soonCount = pantryItems.filter((item) => item.expires && item.expires >= today && item.expires <= soonDeadline).length;
+
+  const shopView = shopping.data;
+  const shopRemaining = shopView
+    ? shopView.lines.filter((l) => l.to_buy > 0 && !l.purchased && !l.at_home).length +
+      shopView.manual_lines.filter((m) => !m.purchased && !m.at_home).length
+    : null;
+  const shopCost = shopView?.totals?.purchase_kop ?? null;
+
   // «Скоро в меню» shows the whole next day of the menu, one card per meal.
   const nextDate = menu?.meals.find((m) => m.date > date)?.date ?? null;
   const ended = menu ? addDaysIso(menu.start_date, menu.days - 1) < today : false;
@@ -241,9 +322,21 @@ function Dashboard() {
                       {SLOT_NAMES[meal.slot]}
                     </span>
                     <div className="grow stack" style={{ ['--gap' as string]: '4px' }}>
-                      <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
-                        {r ? r.name : 'нет подходящего блюда'}
-                      </Link>
+                      <div className="row between" style={{ ['--gap' as string]: '8px' }}>
+                        <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
+                          {r ? r.name : 'нет подходящего блюда'}
+                        </Link>
+                        {r && (
+                          <Link
+                            to={`/recipes/${r.id}?cook=1`}
+                            className="hero-cook-link"
+                            aria-label={`Готовить: ${r.name}`}
+                            title="Режим готовки"
+                          >
+                            <Icon name="play" size={14} />
+                          </Link>
+                        )}
+                      </div>
                       {extraItems.map((it) => {
                         const er = recipeOf(it.batch_id);
                         if (!er) return null;
@@ -271,7 +364,13 @@ function Dashboard() {
               <Icon name="cart" />
             </div>
             <h3>Покупки</h3>
-            <p className="muted small">Список по отделам с учётом остатков дома</p>
+            <p className="muted small">
+              {shopRemaining === null
+                ? 'Список по отделам с учётом остатков дома'
+                : shopRemaining === 0
+                  ? 'Всё отмечено и куплено'
+                  : `Осталось купить: ${shopRemaining}${shopCost !== null ? ` · ≈ ${rub(shopCost)}` : ''}`}
+            </p>
           </div>
         </Link>
         <Link to="/pantry" className="card card-link span-2">
@@ -280,7 +379,15 @@ function Dashboard() {
               <Icon name="box" />
             </div>
             <h3>Дома</h3>
-            <p className="muted small">Что уже есть и когда истекает срок</p>
+            <p className="muted small">
+              {pantryItems.length === 0
+                ? 'Что уже есть и когда истекает срок'
+                : expiredCount > 0
+                  ? `Продуктов: ${pantryItems.length} · просрочено: ${expiredCount}`
+                  : soonCount > 0
+                    ? `Продуктов: ${pantryItems.length} · скоро истекает: ${soonCount}`
+                    : `В запасах: ${pantryItems.length} ${plural(pantryItems.length, 'позиция', 'позиции', 'позиций')}`}
+            </p>
           </div>
         </Link>
         <Link to="/cooking" className="card card-link span-2">
@@ -292,6 +399,7 @@ function Dashboard() {
             <p className="muted small">{cookToday > 0 ? `Сегодня приготовить: ${cookToday} ${plural(cookToday, 'блюдо', 'блюда', 'блюд')}` : 'Что и когда готовить по меню'}</p>
           </div>
         </Link>
+        <HabitsQuick member={activeMember} canWrite={canWrite} />
       </div>
       {menu && nextDate && (
         <section className="section">

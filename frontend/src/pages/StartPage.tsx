@@ -41,16 +41,16 @@ const TIME_OPTIONS: { value: number | null; label: string }[] = [
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
-const STEPS: { id: string; title: string; hint: string; art: IllustrationName }[] = [
-  { id: 'family', title: 'Для кого готовим?', hint: 'Детям блюда подбираются без остроты, а порции меньше.', art: 'family' },
-  { id: 'goal', title: 'Какая цель?', hint: 'Можно просто есть вкусно — считать калории не обязательно.', art: 'goal' },
-  { id: 'diet', title: 'Как вы питаетесь?', hint: 'Тип питания — это строгое правило: такие продукты в меню не попадут.', art: 'diet' },
-  { id: 'ban', title: 'Чего нельзя?', hint: 'Строгие запреты: такие продукты не попадут в меню ни в каком виде. Проверяем по составу, а не по названию.', art: 'ban' },
-  { id: 'taste', title: 'Что вы любите?', hint: 'Это пожелания, а не запреты: любимое будет чаще, нелюбимое — реже.', art: 'taste' },
-  { id: 'kitchen', title: 'Кухня и время', hint: 'Подберём блюда под вашу технику и время, которое не жалко на готовку.', art: 'kitchen' },
-  { id: 'plan', title: 'Меню и покупки', hint: 'На сколько дней составить меню и сколько раз в день вы едите.', art: 'calendar' },
-  { id: 'place', title: 'Где покупаете продукты?', hint: 'По городу сразу подставим средние цены, чтобы считать стоимость покупок и бюджет. Шаг можно пропустить.', art: 'basket' },
-  { id: 'summary', title: 'Проверьте ответы', hint: 'Всё можно поменять позже в профиле и настройках.', art: 'summary' },
+const STEPS: { id: string; short: string; title: string; hint: string; art: IllustrationName }[] = [
+  { id: 'family', short: 'Семья', title: 'Для кого готовим?', hint: 'Детям блюда подбираются без остроты, а порции меньше.', art: 'family' },
+  { id: 'goal', short: 'Цель', title: 'Какая цель?', hint: 'Можно просто есть вкусно — считать калории не обязательно.', art: 'goal' },
+  { id: 'diet', short: 'Рацион', title: 'Как вы питаетесь?', hint: 'Тип питания — это строгое правило: такие продукты в меню не попадут.', art: 'diet' },
+  { id: 'ban', short: 'Запреты', title: 'Чего нельзя?', hint: 'Строгие запреты: такие продукты не попадут в меню ни в каком виде. Проверяем по составу, а не по названию.', art: 'ban' },
+  { id: 'taste', short: 'Вкусы', title: 'Что вы любите?', hint: 'Это пожелания, а не запреты: любимое будет чаще, нелюбимое — реже.', art: 'taste' },
+  { id: 'kitchen', short: 'Кухня', title: 'Кухня и время', hint: 'Подберём блюда под вашу технику и время, которое не жалко на готовку.', art: 'kitchen' },
+  { id: 'plan', short: 'Меню', title: 'Меню и покупки', hint: 'На сколько дней составить меню и сколько раз в день вы едите.', art: 'calendar' },
+  { id: 'place', short: 'Город', title: 'Где покупаете продукты?', hint: 'По городу сразу подставим средние цены, чтобы считать стоимость покупок и бюджет. Шаг можно пропустить.', art: 'basket' },
+  { id: 'summary', short: 'Сводка', title: 'Проверьте ответы', hint: 'Всё можно поменять позже в профиле и настройках.', art: 'summary' },
 ];
 
 const GOALS: { value: Goal; title: string; text: string; icon: IconName }[] = [
@@ -135,10 +135,12 @@ export default function StartPage() {
   const dirty = useRef(false);
   const [answers, setAnswers] = useState<Answers>(() => initialDraft.current ?? initial);
   const step = Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step') ?? '1') - 1 || 0));
+  const [maxVisited, setMaxVisited] = useState(step);
   const prevStep = useRef(step);
   const direction: 'next' | 'back' = step >= prevStep.current ? 'next' : 'back';
   useEffect(() => {
     prevStep.current = step;
+    setMaxVisited((m) => Math.max(m, step));
   }, [step]);
   // If household finished loading asynchronously after mount, sync pre-filled defaults once.
   useEffect(() => {
@@ -253,16 +255,36 @@ export default function StartPage() {
 
   const current = STEPS[step]!;
   const total = STEPS.length;
+  const allowAnyStepJump = existing.length > 0 || fromSummary;
 
   return (
     <div className="wizard">
-      <div className="wizard-progress" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={step + 1} aria-valuetext={`Шаг ${step + 1} из ${total}: ${current.title}`}>
-        <div className="wizard-progress-bar">
-          <span style={{ width: `${((step + 1) / total) * 100}%` }} />
+      <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+        <div className="wizard-progress" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={step + 1} aria-valuetext={`Шаг ${step + 1} из ${total}: ${current.title}`}>
+          <div className="wizard-progress-bar">
+            <span style={{ width: `${((step + 1) / total) * 100}%` }} />
+          </div>
+          <span className="small muted num">
+            {step + 1} / {total}
+          </span>
         </div>
-        <span className="small muted num">
-          {step + 1} / {total}
-        </span>
+        <nav className="wizard-steps-rail" aria-label="Шаги анкеты">
+          {STEPS.map((s, i) => {
+            const reachable = canContinue ? (allowAnyStepJump || i <= maxVisited) : i < step;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className={`wizard-step-pill${i === step ? ' active' : i < step ? ' passed' : ''}`}
+                disabled={!reachable || i === step}
+                aria-current={i === step ? 'step' : undefined}
+                onClick={() => go(i)}
+              >
+                {s.short}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       <div key={step} className={`wizard-step slide-${direction}`}>
