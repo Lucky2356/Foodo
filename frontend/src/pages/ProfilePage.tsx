@@ -10,7 +10,7 @@ import { Icon } from '../ui/icons';
 import { Banner, Chip, Field, Loading, NumberInput, PageHead, Segmented, Sheet, Stepper } from '../ui/kit';
 import { macroError, rangeError, vitaminTargetError } from '../lib/numbers';
 import { ProductPicker } from '../ui/ProductPicker';
-import { storedTheme } from '../lib/theme';
+import { storedTextScale, storedTheme } from '../lib/theme';
 import type { ThemeChoice } from '../lib/theme';
 import { num, plural, rub } from '../lib/format';
 import { QUICK_EXCLUSIONS, quickExclusionsActive, toggleQuickExclusion } from '../lib/recipes';
@@ -27,6 +27,7 @@ const MORE_LINKS: { to: string; label: string; icon: IconName }[] = [
 ];
 
 const THEME_NAMES: Record<ThemeChoice, string> = { system: 'Как в системе', light: 'Светлая тема', dark: 'Тёмная тема' };
+const GOAL_SHORT: Record<NonNullable<Member['goal']>, string> = { maintain: 'поддержание', lose: 'снижение', gain: 'набор' };
 
 function SettingsRow({ to, icon, title, value }: { to: string; icon: IconName; title: string; value: string }) {
   return (
@@ -49,9 +50,11 @@ export default function ProfilePage() {
   // Removal is confirmed first: undoing it would give the person a new id and detach them from the menu.
   const [removing, setRemoving] = useState<Member | null>(null);
   const theme = storedTheme();
+  const textScale = storedTextScale();
   const chains = useLoad(() => loadChains(), []);
   if (!household) return <Loading />;
   const chainName = household.store_chain_id ? (chains.data?.find((c) => c.id === household.store_chain_id)?.name ?? null) : null;
+  const lookSummary = `${THEME_NAMES[theme]}${textScale === 'large' ? ' · крупный текст' : ''}`;
 
   const removeMember = async (m: Member) => {
     try {
@@ -88,6 +91,7 @@ export default function ProfilePage() {
         <div className="grid member-grid">
           {household.members.map((m) => {
             const bans = m.restrictions.products.length + m.restrictions.categories.length + m.restrictions.allergens.length;
+            const waterGoal = m.water_goal_ml ? num(m.water_goal_ml / 1000, 1) : null;
             return (
               <div key={m.id} className="card row" style={{ alignItems: 'flex-start' }}>
                 <span className="brand-mark" style={{ width: 44, height: 44, borderRadius: 15, fontWeight: 750, fontSize: 18 }}>
@@ -96,8 +100,11 @@ export default function ProfilePage() {
                 <div className="grow">
                   <h3>{m.name}</h3>
                   <p className="muted small">
-                    {m.portion_mode === 'target' && m.kcal_target ? `${num(m.kcal_target)} ккал/день` : `порция ×${num(m.portion_factor, 2)}`}
+                    {m.portion_mode === 'target' && m.kcal_target
+                      ? `${num(m.kcal_target)} ккал/день${m.goal ? ` (${GOAL_SHORT[m.goal]})` : ''}`
+                      : `порция ×${num(m.portion_factor, 2)}`}
                     {m.age !== null ? ` · ${m.age} ${plural(m.age, 'год', 'года', 'лет')}` : ''}
+                    {waterGoal ? ` · вода ${waterGoal} л` : ''}
                     {bans > 0 ? ` · запретов: ${bans}` : ''}
                   </p>
                 </div>
@@ -127,7 +134,7 @@ export default function ProfilePage() {
           <SettingsRow to="/settings/shopping" icon="cart" title="Покупки и цены" value={shoppingSummary(household, chainName, rub)} />
           <SettingsRow to="/pantry" icon="box" title="Что есть дома" value="Продукты и сроки годности — вычитаются из покупок" />
           <SettingsRow to="/account" icon={user ? 'shield' : 'user'} title={user ? 'Аккаунт' : 'Мои данные'} value={user ? user.email : 'Резервная копия и перенос на другое устройство'} />
-          <SettingsRow to="/settings/look" icon={theme === 'dark' ? 'moon' : 'sun'} title="Оформление" value={THEME_NAMES[theme]} />
+          <SettingsRow to="/settings/look" icon={theme === 'dark' ? 'moon' : 'sun'} title="Оформление" value={lookSummary} />
           {NATIVE_BUILD && <SettingsRow to="/settings/app" icon="download" title="Обновления приложения" value="Проверка и установка новых версий" />}
         </nav>
         {canWrite && (
@@ -174,7 +181,7 @@ export default function ProfilePage() {
             </>
           }
         >
-          <p>Запреты, вкусы и порции этого человека перестанут учитываться в новых меню. В уже составленном меню его порции останутся (они помечены «удалённый участник») — чтобы убрать их, составьте меню заново.</p>
+          <p>Запреты, вкусы и порции этого человека перестанут учитываться в новых меню. В уже составленных меню его порции останутся (они помечены «удалённый участник») — чтобы убрать их, составьте меню заново.</p>
         </Sheet>
       )}
       {editing && (
