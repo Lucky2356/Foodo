@@ -158,7 +158,7 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
   );
 }
 
-const HABIT_IDEAS = ['Овощи к обеду', 'Прогулка 30 минут', 'Без сладкого после ужина'];
+const HABIT_IDEAS = ['Овощи к обеду', 'Прогулка 30 минут', 'Без сладкого после ужина', 'Завтрак без спешки', 'Зелень каждый день'];
 
 export default function HabitsPage() {
   const { household, canWrite, gateway, reportError, toast } = useApp();
@@ -203,6 +203,8 @@ export default function HabitsPage() {
   const today = localDate(member.timezone ?? 'Europe/Moscow');
   const days = Array.from({ length: 14 }, (_, i) => addDaysIso(today, i - 13));
   const mine = (habits.data ?? []).filter((h) => h.member_id === member.id);
+  const totalRecentMarks = mine.reduce((sum, h) => sum + days.filter((d) => h.marks.includes(d)).length, 0);
+  const remainingIdeas = HABIT_IDEAS.filter((idea) => !mine.some((h) => h.name.trim().toLowerCase() === idea.toLowerCase()));
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '16px' }}>
       <PageHead eyebrow="Каждый день" title="Вода и привычки" />
@@ -214,7 +216,10 @@ export default function HabitsPage() {
       {members.length > 1 && <Segmented label="Участник" value={member.id} onChange={setWho} options={members.map((m) => ({ value: m.id, label: m.name }))} />}
       <WaterCard key={member.id} member={member} canWrite={canWrite} />
       <section className="card stack">
-        <h2 className="h3">Привычки</h2>
+        <div className="row between wrap">
+          <h2 className="h3">Привычки</h2>
+          {mine.length > 0 && <span className="badge">Отметок за 14 дн.: {totalRecentMarks}</span>}
+        </div>
         {habits.error && (
           <Banner tone="error" icon="warn">
             {habits.error}
@@ -319,6 +324,20 @@ export default function HabitsPage() {
               <Icon name="plus" size={18} />
             </button>
           </form>
+        )}
+        {canWrite && mine.length > 0 && remainingIdeas.length > 0 && (
+          <details className="habit-ideas">
+            <summary className="small muted" style={{ cursor: 'pointer', width: 'fit-content' }}>
+              Идеи привычек
+            </summary>
+            <div className="chips" style={{ marginTop: 8 }}>
+              {remainingIdeas.map((idea) => (
+                <button type="button" key={idea} className="chip small" onClick={() => void addHabit(idea)}>
+                  <Icon name="plus" size={14} /> {idea}
+                </button>
+              ))}
+            </div>
+          </details>
         )}
         <p className="muted tiny">Напоминания не включены по умолчанию и не обязательны для работы.</p>
       </section>

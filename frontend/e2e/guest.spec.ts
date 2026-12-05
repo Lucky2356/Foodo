@@ -453,6 +453,57 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page).toHaveURL(/#\/about$/);
     await noHorizontalScroll(page);
   });
+
+  test('wave 2: recipes pantry filter, random pick, cooking mise-en-place, cooked home badge & scroll-to-top work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // Add potato to pantry and test pantry match filter + slot filter + scroll-top + random pick on #/recipes
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const pantryDlg = page.getByRole('dialog');
+    const picker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await pantryDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await pantryDlg.getByLabel('Количество').fill('1500');
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    await page.goto('./#/recipes');
+    await expect(page.getByRole('button', { name: 'Из остатков дома' })).toBeVisible();
+    await page.getByRole('button', { name: 'Из остатков дома' }).click();
+    await expect(page).toHaveURL(/pantry=1/);
+    await expect(page.locator('.recipe-card .badge').first()).toBeVisible();
+
+    await page.getByRole('button', { name: /^Фильтры/ }).click();
+    await page.getByRole('button', { name: 'Ужин' }).click();
+    await page.getByRole('button', { name: /^Показать \d+/ }).click();
+    await expect(page.getByRole('button', { name: 'Убрать фильтр: Ужин' })).toBeVisible();
+
+    // Test ScrollToTop button on full recipes catalog
+    await page.getByRole('button', { name: 'Сбросить всё' }).click();
+    await page.evaluate(() => window.scrollTo(0, 700));
+    const topBtn = page.getByRole('button', { name: 'Наверх' });
+    await expect(topBtn).toBeVisible();
+    await topBtn.click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(80);
+
+    await page.getByRole('button', { name: 'Случайное' }).click();
+    await expect(page).toHaveURL(/#\/recipes\/.+/);
+    await noHorizontalScroll(page);
+
+    // Cooking mise-en-place & home cooked status
+    await page.goto('./#/cooking');
+    await expect(page.locator('.mise-en-place')).toBeVisible();
+    await page.locator('.mise-en-place summary').click();
+    await expect(page.locator('.mise-list li').first()).toBeVisible();
+    const firstTask = page.locator('.cook-task').first();
+    await firstTask.getByRole('button', { name: 'Приготовлено' }).click();
+    await expect(firstTask.getByText('Приготовлено')).toBeVisible();
+    await page.goto('./#/');
+    await expect(page.locator('.hero').getByText('готово')).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {

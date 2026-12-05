@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateMenu } from '../../engine';
 import { catalog, request, settings } from '../../engine/__tests__/helpers';
-import { cookingPlan, extractStepMinutes, formatCountdown } from '../cooking';
+import { cookingPlan, extractStepMinutes, formatCountdown, summarizeCookDayIngredients } from '../cooking';
 
 describe('cooking plan', () => {
   const cat = catalog();
@@ -42,6 +42,28 @@ describe('cooking plan', () => {
     expect(cookingPlan(menu, [first.id]).flatMap((d) => d.tasks).find((t) => t.batchId === first.id)?.cooked).toBe(true);
     const orphan = { ...menu, meals: menu.meals.map((m) => ({ ...m, items: m.items.filter((i) => i.batch_id !== first.id) })) };
     expect(cookingPlan(orphan, []).flatMap((d) => d.tasks).some((t) => t.batchId === first.id)).toBe(false);
+  });
+
+  it('aggregates scaled ingredients for un-cooked dishes on a day and checks pantry status', () => {
+    const { menu } = generateMenu(request({ days: 2 }), cat);
+    const firstDay = cookingPlan(menu, [])[0]!;
+    const items = summarizeCookDayIngredients(firstDay, cat, [], firstDay.date);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.qty > 0 && i.recipes.length >= 1 && !i.atHome)).toBe(true);
+
+    const target = items[0]!;
+    if (target.unit === 'g' || target.unit === 'ml' || target.unit === 'pcs') {
+      const withPantry = summarizeCookDayIngredients(
+        firstDay,
+        cat,
+        [{ id: 'p1', product_id: target.productId, qty: target.qty + 100, unit: target.unit, location: null, expires: null }],
+        firstDay.date,
+      );
+      expect(withPantry.find((i) => i.productId === target.productId)?.atHome).toBe(true);
+    }
+
+    const allCookedDay = cookingPlan(menu, firstDay.tasks.map((t) => t.batchId))[0]!;
+    expect(summarizeCookDayIngredients(allCookedDay, cat, [], firstDay.date)).toEqual([]);
   });
 
   it('extracts reasonable cooking durations from Russian step text', () => {

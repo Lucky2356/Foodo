@@ -798,7 +798,9 @@ function WeekView({
             <section key={d} className="week-col" aria-labelledby={`week-${d}`}>
               <div className="row between">
                 <h3 id={`week-${d}`} className="week-day">
-                  {d === today ? 'Сегодня' : `${weekdayShort(d)}, ${Number(d.slice(8))}`}
+                  <button type="button" className="week-day-btn" onClick={() => onDay(d)} title="Открыть день">
+                    {d === today ? 'Сегодня' : `${weekdayShort(d)}, ${Number(d.slice(8))}`}
+                  </button>
                 </h3>
                 {dayKcal !== null && <span className="muted tiny num">{kcal(dayKcal)}</span>}
               </div>

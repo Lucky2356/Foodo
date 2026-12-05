@@ -1,24 +1,43 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { effectiveRestrictions, productClosure, recipeSpice } from '../engine';
 import type { Recipe } from '../engine';
 import type { MenuRecord } from '../data/types';
-import { useApp } from '../state/app';
+import { useApp, useLoad } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Chip, Empty, PageHead, RecipeCover, Sheet, Switch } from '../ui/kit';
 import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { kcal, minutes } from '../lib/format';
+import { recipePantryCoverage } from '../lib/recipePantry';
+import type { RecipePantryCoverage } from '../lib/recipePantry';
 import { CATEGORY_NAMES, matchesSearch, QUICK_EXCLUSIONS, searchTokens, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
 
 const PAGE = 24;
-type SortMode = 'name' | 'time' | 'kcal';
+type SortMode = 'name' | 'time' | 'kcal' | 'pantry';
 
-export function RecipeCard({ recipe, onAddToMenu }: { recipe: Recipe; onAddToMenu?: (recipe: Recipe) => void }) {
+export function RecipeCard({
+  recipe,
+  onAddToMenu,
+  pantryCoverage,
+}: {
+  recipe: Recipe;
+  onAddToMenu?: (recipe: Recipe) => void;
+  pantryCoverage?: RecipePantryCoverage;
+}) {
   const { catalog, favorites, toggleFavorite, canWrite } = useApp();
   const s = summarize(catalog, recipe);
   const fav = favorites.has(recipe.id);
+  const badgeText =
+    pantryCoverage && pantryCoverage.partialOrMatched > 0
+      ? pantryCoverage.ready
+        ? 'Всё есть дома'
+        : pantryCoverage.matched > 0
+          ? `Дома: ${pantryCoverage.matched}/${pantryCoverage.total}`
+          : 'Есть часть дома'
+      : null;
+
   return (
     <article className="card recipe-card card-link" style={{ position: 'relative' }}>
       <Link to={`/recipes/${recipe.id}`} style={{ color: 'inherit', textDecoration: 'none', display: 'contents' }}>
@@ -41,6 +60,11 @@ export function RecipeCard({ recipe, onAddToMenu }: { recipe: Recipe; onAddToMen
             </span>
             {s.skillRank !== null && <span>{SKILL_NAMES[s.skillRank]}</span>}
           </div>
+          {badgeText && (
+            <div style={{ marginTop: 8 }}>
+              <span className={`badge ${pantryCoverage?.ready ? 'green' : ''}`}>{badgeText}</span>
+            </div>
+          )}
         </div>
       </Link>
       {canWrite && onAddToMenu && (
@@ -68,17 +92,25 @@ export function RecipeCard({ recipe, onAddToMenu }: { recipe: Recipe; onAddToMen
 
 export default function RecipesPage() {
   const { household, canWrite, favorites, gateway, reportError, toast } = useApp();
+  const navigate = useNavigate();
   // Own recipes are listed together with the public ones (marked «Мой рецепт»).
   const { catalog, custom } = useFullCatalog();
   const { record, setRecord } = useCurrentMenu();
+  const pantryLoad = useLoad(() => gateway.listPantry(), [gateway]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [addingRecipe, setAddingRecipe] = useState<Recipe | null>(null);
   const [limit, setLimit] = useState(PAGE);
 
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
+  const pantryItems = useMemo(() => pantryLoad.data ?? [], [pantryLoad.data]);
+  const hasPantry = pantryItems.length > 0;
+
   const query = searchParams.get('q') ?? '';
   const deferred = useDeferredValue(query);
   const category = searchParams.get('cat');
+  const slotFilter = searchParams.get('slot');
+  const fromPantry = searchParams.get('pantry') === '1';
   const timeParam = searchParams.get('time');
   const maxTime = timeParam && Number.isFinite(Number(timeParam)) ? Number(timeParam) : null;
   const familyBans = searchParams.get('bans') !== '0';
@@ -92,7 +124,7 @@ export default function RecipesPage() {
   const kidsOnly = searchParams.get('kids') === '1';
   const mildOnly = searchParams.get('mild') === '1';
   const sortRaw = searchParams.get('sort');
-  const sort: SortMode = sortRaw === 'time' || sortRaw === 'kcal' ? sortRaw : 'name';
+  const sort: SortMode = sortRaw === 'time' || sortRaw === 'kcal' || sortRaw === 'pantry' ? sortRaw : 'name';
 
   const setParams = useCallback(
     (mutate: (p: URLSearchParams) => void) => {
@@ -128,6 +160,15 @@ export default function RecipesPage() {
     return { products, categories, allergens };
   }, [household, catalog]);
 
+  const coverageById = useMemo(() => {
+    const map = new Map<string, RecipePantryCoverage>();
+    if (!hasPantry) return map;
+    for (const r of Object.values(catalog.recipes)) {
+      map.set(r.id, recipePantryCoverage(r, catalog, pantryItems, today));
+    }
+    return map;
+  }, [hasPantry, catalog, pantryItems, today]);
+
   const results = useMemo(() => {
     const tokens = searchTokens(deferred);
     const bans = { products: new Set<string>(), categories: new Set<string>(), allergens: new Set<string>() };
@@ -150,6 +191,8 @@ export default function RecipesPage() {
       if (onlyFav && !favorites.has(r.id)) return false;
       if (onlyOwn && r.visibility !== 'private') return false;
       if (category && r.category !== category) return false;
+      if (slotFilter && !r.meal_types.includes(slotFilter)) return false;
+      if (fromPantry && (coverageById.get(r.id)?.partialOrMatched ?? 0) === 0) return false;
       if (cuisine && r.cuisine !== cuisine) return false;
       if (kidsOnly && !r.kid_friendly) return false;
       if (mildOnly && recipeSpice(r) > 0) return false;
@@ -169,17 +212,36 @@ export default function RecipesPage() {
     list.sort((a, b) => {
       if (sort === 'time') return summarize(catalog, a).totalMin - summarize(catalog, b).totalMin || a.name.localeCompare(b.name, 'ru');
       if (sort === 'kcal') return summarize(catalog, a).perServing.kcal.value - summarize(catalog, b).perServing.kcal.value;
+      if (sort === 'pantry') {
+        const ca = coverageById.get(a.id);
+        const cb = coverageById.get(b.id);
+        const diffRatio = (cb?.ratio ?? 0) - (ca?.ratio ?? 0);
+        if (Math.abs(diffRatio) > 1e-6) return diffRatio;
+        const diffMatched = (cb?.partialOrMatched ?? 0) - (ca?.partialOrMatched ?? 0);
+        if (diffMatched !== 0) return diffMatched;
+      }
       return a.name.localeCompare(b.name, 'ru');
     });
     return list;
-  }, [catalog, deferred, onlyFav, onlyOwn, favorites, category, maxTime, familyBans, familyRestrictions, extra, onlyMyKitchen, sort, household, dietType, cuisine, kidsOnly, mildOnly]);
+  }, [catalog, deferred, onlyFav, onlyOwn, favorites, category, slotFilter, fromPantry, coverageById, maxTime, familyBans, familyRestrictions, extra, onlyMyKitchen, sort, household, dietType, cuisine, kidsOnly, mildOnly]);
 
-  const activeFilters = (maxTime !== null ? 1 : 0) + extra.size + (onlyMyKitchen ? 1 : 0) + (dietType ? 1 : 0) + (cuisine ? 1 : 0) + (kidsOnly ? 1 : 0) + (mildOnly ? 1 : 0);
+  const pickRandom = () => {
+    if (results.length === 0) return;
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    const chosen = results[(arr[0] as number) % results.length]!;
+    toast(`Случайный выбор: «${chosen.name}»`);
+    navigate(`/recipes/${chosen.id}`);
+  };
+
+  const activeFilters = (maxTime !== null ? 1 : 0) + (slotFilter ? 1 : 0) + (fromPantry ? 1 : 0) + extra.size + (onlyMyKitchen ? 1 : 0) + (dietType ? 1 : 0) + (cuisine ? 1 : 0) + (kidsOnly ? 1 : 0) + (mildOnly ? 1 : 0);
   const hasFamilyBans = familyRestrictions.products.size + familyRestrictions.categories.size + familyRestrictions.allergens.size > 0;
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [];
   if (onlyFav) activeChips.push({ key: 'fav', label: 'Избранное', clear: () => setParams((p) => p.delete('fav')) });
   if (onlyOwn) activeChips.push({ key: 'own', label: 'Мои рецепты', clear: () => setParams((p) => p.delete('own')) });
+  if (fromPantry) activeChips.push({ key: 'pantry', label: 'Из остатков дома', clear: () => setParams((p) => p.delete('pantry')) });
+  if (slotFilter) activeChips.push({ key: 'slot', label: SLOT_NAMES[slotFilter] ?? slotFilter, clear: () => setParams((p) => p.delete('slot')) });
   if (maxTime !== null) activeChips.push({ key: 'time', label: `До ${maxTime} мин`, clear: () => setParams((p) => p.delete('time')) });
   if (dietType) {
     const label = catalog.reference.diet_types?.find((t) => t.id === dietType)?.name ?? dietType;
@@ -205,7 +267,10 @@ export default function RecipesPage() {
     });
   }
   if (!familyBans && hasFamilyBans) activeChips.push({ key: 'bans', label: 'Без учёта запретов семьи', clear: () => setParams((p) => p.delete('bans')) });
-  if (sort !== 'name') activeChips.push({ key: 'sort', label: sort === 'time' ? 'Быстрые сначала' : 'Лёгкие сначала', clear: () => setParams((p) => p.delete('sort')) });
+  if (sort !== 'name') {
+    const sortLabel = sort === 'time' ? 'Быстрые сначала' : sort === 'kcal' ? 'Лёгкие сначала' : 'Больше есть дома';
+    activeChips.push({ key: 'sort', label: sortLabel, clear: () => setParams((p) => p.delete('sort')) });
+  }
 
   return (
     <div className="stack" style={{ ['--gap' as string]: '16px' }}>
@@ -214,11 +279,18 @@ export default function RecipesPage() {
         title="Рецепты"
         subtitle={`${Object.values(catalog.recipes).filter((r) => r.visibility !== 'private').length} блюд с шагами, КБЖУ и граммовками`}
         actions={
-          canWrite ? (
-            <Link className="btn ghost" to="/recipes/new">
-              <Icon name="plus" size={18} /> Свой рецепт
-            </Link>
-          ) : undefined
+          <>
+            {results.length > 1 && (
+              <button type="button" className="btn ghost" onClick={pickRandom}>
+                <Icon name="sparkle" size={18} /> Случайное
+              </button>
+            )}
+            {canWrite && (
+              <Link className="btn ghost" to="/recipes/new">
+                <Icon name="plus" size={18} /> Свой рецепт
+              </Link>
+            )}
+          </>
         }
       />
       <div className="row">
@@ -245,9 +317,27 @@ export default function RecipesPage() {
         </button>
       </div>
       <div className="chips" role="group" aria-label="Категории">
-        <Chip on={category === null && !onlyFav && !onlyOwn} onClick={() => setParams((p) => { p.delete('cat'); p.delete('fav'); p.delete('own'); })}>
+        <Chip on={category === null && !onlyFav && !onlyOwn && !fromPantry} onClick={() => setParams((p) => { p.delete('cat'); p.delete('fav'); p.delete('own'); p.delete('pantry'); })}>
           Все
         </Chip>
+        {hasPantry && (
+          <Chip
+            on={fromPantry}
+            onClick={() =>
+              setParams((p) => {
+                if (fromPantry) {
+                  p.delete('pantry');
+                  if (sort === 'pantry') p.delete('sort');
+                } else {
+                  p.set('pantry', '1');
+                  p.set('sort', 'pantry');
+                }
+              })
+            }
+          >
+            Из остатков дома
+          </Chip>
+        )}
         <Chip on={onlyFav} onClick={() => setParams((p) => setOrDel(p, 'fav', onlyFav ? null : '1'))}>
           Избранное{favorites.size > 0 ? ` (${favorites.size})` : ''}
         </Chip>
@@ -275,7 +365,7 @@ export default function RecipesPage() {
               className="btn ghost small"
               onClick={() =>
                 setParams((p) => {
-                  for (const k of ['fav', 'own', 'time', 'diet', 'cuisine', 'kids', 'mild', 'kitchen', 'ex', 'bans', 'sort']) p.delete(k);
+                  for (const k of ['fav', 'own', 'pantry', 'slot', 'time', 'diet', 'cuisine', 'kids', 'mild', 'kitchen', 'ex', 'bans', 'sort']) p.delete(k);
                 })
               }
             >
@@ -302,6 +392,7 @@ export default function RecipesPage() {
             <RecipeCard
               key={r.id}
               recipe={r}
+              pantryCoverage={hasPantry ? coverageById.get(r.id) : undefined}
               onAddToMenu={canWrite && record ? (rec) => setAddingRecipe(rec) : undefined}
             />
           ))}
@@ -323,7 +414,7 @@ export default function RecipesPage() {
               className="btn ghost"
               onClick={() =>
                 setParams((p) => {
-                  for (const k of ['time', 'ex', 'kitchen', 'diet', 'cuisine', 'kids', 'mild', 'sort', 'bans']) p.delete(k);
+                  for (const k of ['slot', 'pantry', 'time', 'ex', 'kitchen', 'diet', 'cuisine', 'kids', 'mild', 'sort', 'bans']) p.delete(k);
                 })
               }
             >
@@ -336,6 +427,19 @@ export default function RecipesPage() {
         }
       >
         <div className="stack">
+          <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+            <span className="label">Приём пищи</span>
+            <div className="chips">
+              <Chip on={slotFilter === null} onClick={() => setParams((p) => p.delete('slot'))}>
+                Любой
+              </Chip>
+              {Object.entries(SLOT_NAMES).map(([id, label]) => (
+                <Chip key={id} on={slotFilter === id} onClick={() => setParams((p) => setOrDel(p, 'slot', slotFilter === id ? null : id))}>
+                  {label}
+                </Chip>
+              ))}
+            </div>
+          </div>
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
             <span className="label">Время приготовления</span>
             <div className="chips">
@@ -366,6 +470,7 @@ export default function RecipesPage() {
               ))}
             </div>
           </div>
+          {hasPantry && <Switch checked={fromPantry} onChange={(v) => setParams((p) => setOrDel(p, 'pantry', v ? '1' : null))} label="Только из продуктов дома" hint="Блюда, в которых уже есть хотя бы часть ингредиентов" />}
           <Switch checked={kidsOnly} onChange={(v) => setParams((p) => setOrDel(p, 'kids', v ? '1' : null))} label="Подходит детям" />
           <Switch checked={mildOnly} onChange={(v) => setParams((p) => setOrDel(p, 'mild', v ? '1' : null))} label="Без остроты" />
           <div className="stack" style={{ ['--gap' as string]: '8px' }}>
@@ -404,6 +509,11 @@ export default function RecipesPage() {
               <Chip on={sort === 'kcal'} onClick={() => setParams((p) => p.set('sort', 'kcal'))}>
                 Лёгкие сначала
               </Chip>
+              {hasPantry && (
+                <Chip on={sort === 'pantry'} onClick={() => setParams((p) => p.set('sort', 'pantry'))}>
+                  Больше есть дома
+                </Chip>
+              )}
             </div>
           </div>
         </div>

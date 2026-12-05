@@ -120,13 +120,16 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
     });
   };
 
-  const save = async () => {
+  const save = async (asCopy = false) => {
     setAttempted(true);
     if (errors.length > 0) return;
     setBusy(true);
     try {
-      const saved = await gateway.saveCustomRecipe(recipe);
-      toast(initial ? 'Изменения сохранены.' : 'Рецепт сохранён. Он виден только вам.', { tone: 'success' });
+      const payload = asCopy
+        ? { ...recipe, id: '', version: 1, name: `${recipe.name} (копия)`.slice(0, 200) }
+        : recipe;
+      const saved = await gateway.saveCustomRecipe(payload);
+      toast(asCopy ? 'Создана копия рецепта.' : initial ? 'Изменения сохранены.' : 'Рецепт сохранён. Он виден только вам.', { tone: 'success' });
       navigate(`/recipes/${saved.id}`);
     } catch (e) {
       reportError(e);
@@ -136,7 +139,16 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
   };
   return (
     <div className="stack narrow" style={{ ['--gap' as string]: '16px' }}>
-      <PageHead eyebrow="Мой рецепт" title={initial ? 'Изменить рецепт' : 'Новый рецепт'} subtitle="Собственные рецепты приватны и участвуют в подборе меню." />
+      <PageHead
+        eyebrow="Мой рецепт"
+        title={initial ? 'Изменить рецепт' : 'Новый рецепт'}
+        subtitle="Собственные рецепты приватны и участвуют в подборе меню."
+        actions={
+          <Link className="btn ghost small" to={initial ? `/recipes/${initial.id}` : '/recipes'}>
+            <Icon name="back" size={16} /> Назад
+          </Link>
+        }
+      />
       <section className="card stack">
         <Field label="Название">
           <input className="input" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} data-autofocus />
@@ -332,9 +344,16 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
           {errors.join(' ')}
         </Banner>
       )}
-      <button type="button" className="btn primary big" disabled={busy} onClick={() => void save()}>
-        {initial ? 'Сохранить изменения' : 'Сохранить рецепт'}
-      </button>
+      <div className="row wrap" style={{ ['--gap' as string]: '10px' }}>
+        <button type="button" className="btn primary big grow" disabled={busy} onClick={() => void save(false)}>
+          {initial ? 'Сохранить изменения' : 'Сохранить рецепт'}
+        </button>
+        {initial && (
+          <button type="button" className="btn ghost big" disabled={busy} onClick={() => void save(true)}>
+            <Icon name="copy" size={18} /> Сохранить как копию
+          </button>
+        )}
+      </div>
     </div>
   );
 }

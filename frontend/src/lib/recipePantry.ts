@@ -9,6 +9,14 @@ export interface IngredientPantryMatch {
   baseUnit: BaseUnit | null;
 }
 
+export interface RecipePantryCoverage {
+  matched: number;
+  partialOrMatched: number;
+  total: number;
+  ratio: number;
+  ready: boolean;
+}
+
 /**
  * Compares a scaled recipe ingredient against non-expired pantry records.
  * Returns `missingBase: null` when units cannot be converted to the product base unit.
@@ -47,6 +55,34 @@ export function ingredientPantryMatch(
     return { status: 'partial', availableBase: cleanQty(availableBase), missingBase: diff, baseUnit: product.base_unit };
   }
   return { status: 'none', availableBase: 0, missingBase: cleanQty(neededBase), baseUnit: product.base_unit };
+}
+
+/**
+ * Counts how many purchasable recipe ingredients are currently covered in non-expired pantry.
+ */
+export function recipePantryCoverage(
+  recipe: Recipe,
+  catalog: Catalog,
+  pantryItems: readonly PantryItem[],
+  today: string,
+): RecipePantryCoverage {
+  let matched = 0;
+  let partialOrMatched = 0;
+  let total = 0;
+  for (const ing of recipe.ingredients) {
+    const product = catalog.products[ing.product];
+    if (product?.purchasable === false) continue;
+    total += 1;
+    const m = ingredientPantryMatch(product, ing.qty, ing.unit, pantryItems, today);
+    if (m.status === 'enough') {
+      matched += 1;
+      partialOrMatched += 1;
+    } else if (m.status === 'partial') {
+      partialOrMatched += 1;
+    }
+  }
+  const ratio = total > 0 ? matched / total : 0;
+  return { matched, partialOrMatched, total, ratio, ready: total > 0 && matched === total };
 }
 
 /**
