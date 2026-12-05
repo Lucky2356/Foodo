@@ -84,6 +84,20 @@ export function unitPriceLabel(priceRub: number | null, packageSize: number | nu
   return null;
 }
 
+/** Calculates body mass index label when plausible height & weight are entered. */
+export function bmiLabel(heightCm: number | null | undefined, weightKg: number | null | undefined): string | null {
+  if (heightCm == null || weightKg == null || !Number.isFinite(heightCm) || !Number.isFinite(weightKg)) return null;
+  if (heightCm < 50 || heightCm > 260 || weightKg < 10 || weightKg > 350) return null;
+  const bmi = weightKg / (heightCm / 100) ** 2;
+  return `ИМТ ≈ ${num(Math.round(bmi * 10) / 10, 1)}`;
+}
+
+/** Estimates reading time in minutes (at ~180 words per minute, minimum 1 min). */
+export function readingMinutes(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 180));
+}
+
 /** «Сегодня» → «сегодня» for use after a comma. */
 export function lowerFirst(text: string): string {
   return text ? text[0]!.toLowerCase() + text.slice(1) : text;
