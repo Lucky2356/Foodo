@@ -497,7 +497,9 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.locator('.mise-en-place')).toBeVisible();
     await page.locator('.mise-en-place summary').click();
     await expect(page.locator('.mise-list li').first()).toBeVisible();
-    await page.locator('.cook-task').first().getByRole('button', { name: 'Приготовлено' }).click();
+    const firstTask = page.locator('.cook-task').first();
+    await firstTask.getByRole('button', { name: 'Приготовлено' }).click();
+    await expect(firstTask.getByText('Приготовлено')).toBeVisible();
     await page.goto('./#/');
     await expect(page.locator('.hero').getByText('готово')).toBeVisible();
     await noHorizontalScroll(page);
