@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { availableDisplayUnits, UNIT_NAMES } from '../engine';
+import { availableDisplayUnits, recipeNutrition, UNIT_NAMES } from '../engine';
 import type { Catalog, Ingredient, Recipe, RecipeUnit } from '../engine';
 import { useApp } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
 import { Icon } from '../ui/icons';
 import { Banner, Chip, Empty, Field, Loading, NumberInput, PageHead, Segmented, Stepper, Switch } from '../ui/kit';
 import { ProductPicker } from '../ui/ProductPicker';
+import { num } from '../lib/format';
 import { CATEGORY_NAMES, SLOT_NAMES } from '../lib/recipes';
 import { customRecipeErrors } from '../lib/recipeValidation';
 
@@ -61,7 +62,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
   const [equipment, setEquipment] = useState<string[]>(method0?.equipment ?? ['stove']);
   const [totalMin, setTotalMin] = useState<number | null>(method0?.total_min ?? 30);
   const [activeMin, setActiveMin] = useState<number | null>(method0?.active_min ?? 15);
-  const [steps, setSteps] = useState((method0?.steps ?? []).join('\n'));
+  const [stepList, setStepList] = useState<string[]>(() => (method0?.steps?.length ? [...method0.steps] : ['']));
   const [containerOk, setContainerOk] = useState(initial?.container_ok ?? true);
   const [techniques, setTechniques] = useState<string[]>(initial?.techniques ?? []);
   const [spicy, setSpicy] = useState<number>(initial?.spicy ?? 0);
@@ -76,7 +77,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
     equipment,
     active_min: activeMin ?? Number.NaN,
     total_min: totalMin ?? Number.NaN,
-    steps: steps.split('\n').map((s) => s.trim()).filter(Boolean),
+    steps: stepList.map((s) => s.trim()).filter(Boolean),
   };
 
   const recipe: Recipe = {
@@ -104,6 +105,20 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
     kid_friendly: spicy === 0 && kidFriendly,
   };
   const errors = customRecipeErrors(recipe, catalog);
+  const hasIngredientQty = ingredients.some((i) => i.qty !== null && Number.isFinite(i.qty) && i.qty > 0);
+  const preview = hasIngredientQty && servings > 0 ? recipeNutrition(catalog, recipe, 1).perServing : null;
+
+  const moveStep = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= stepList.length) return;
+    setStepList((prev) => {
+      const next = [...prev];
+      const current = next[index] as string;
+      next[index] = next[target] as string;
+      next[target] = current;
+      return next;
+    });
+  };
 
   const save = async () => {
     setAttempted(true);
@@ -208,7 +223,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
                   </option>
                 ))}
               </select>
-              <button className="icon-btn small" aria-label={`Убрать ингредиент: ${product?.name ?? ing.product}`} onClick={() => setIngredients((l) => l.filter((_, j) => j !== i))}>
+              <button type="button" className="icon-btn small" aria-label={`Убрать ингредиент: ${product?.name ?? ing.product}`} onClick={() => setIngredients((l) => l.filter((_, j) => j !== i))}>
                 <Icon name="trash" size={16} />
               </button>
             </div>
@@ -216,6 +231,30 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
         })}
         <ProductPicker label="Добавить ингредиент" value={null} exclude={ingredients.map((i) => i.product)} onChange={(p) => setIngredients((l) => [...l, { product: p.id, qty: null, unit: p.base_unit === 'pcs' ? 'pcs' : p.base_unit === 'ml' ? 'ml' : 'g' }])} />
         <p className="muted tiny">Единицы предлагаются только те, для которых у продукта есть коэффициент (плотность, масса штуки или ложки).</p>
+        {preview && (
+          <div className="card soft stack" style={{ ['--gap' as string]: '8px' }}>
+            <span className="label">На 1 порцию (предварительно)</span>
+            <div className="kbju">
+              <div>
+                <b>{num(preview.kcal.value)}</b>
+                <small>ккал</small>
+              </div>
+              <div>
+                <b>{num(preview.protein.value, 1)}</b>
+                <small>белки, г</small>
+              </div>
+              <div>
+                <b>{num(preview.fat.value, 1)}</b>
+                <small>жиры, г</small>
+              </div>
+              <div>
+                <b>{num(preview.carbs.value, 1)}</b>
+                <small>углев., г</small>
+              </div>
+            </div>
+            {!preview.kcal.complete && <span className="muted tiny">Укажите граммовки всем продуктам для точного расчёта.</span>}
+          </div>
+        )}
       </section>
       <section className="card stack">
         <h2>Приготовление</h2>
@@ -239,9 +278,40 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
             <NumberInput style={{ width: 110 }} value={activeMin} onChange={setActiveMin} />
           </Field>
         </div>
-        <Field label="Шаги — каждый с новой строки">
-          <textarea className="input" rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} />
-        </Field>
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <span className="label">Шаги приготовления</span>
+          {stepList.map((text, idx) => (
+            <div key={idx} className="step-row">
+              <span className="badge step-num">{idx + 1}</span>
+              <textarea
+                className="input"
+                rows={2}
+                aria-label={`Шаг ${idx + 1}`}
+                placeholder={idx === 0 ? 'Например: нарежьте овощи и поставьте бульон на средний огонь…' : 'Следующий шаг…'}
+                value={text}
+                onChange={(e) => setStepList((prev) => prev.map((s, j) => (j === idx ? e.target.value : s)))}
+              />
+              <div className="step-actions">
+                <button type="button" className="icon-btn small" disabled={idx === 0} onClick={() => moveStep(idx, -1)} aria-label={`Шаг ${idx + 1} вверх`} title="Выше">
+                  <span style={{ display: 'inline-flex', transform: 'rotate(180deg)' }}>
+                    <Icon name="down" size={16} />
+                  </span>
+                </button>
+                <button type="button" className="icon-btn small" disabled={idx === stepList.length - 1} onClick={() => moveStep(idx, 1)} aria-label={`Шаг ${idx + 1} вниз`} title="Ниже">
+                  <Icon name="down" size={16} />
+                </button>
+                <button type="button" className="icon-btn small" disabled={stepList.length <= 1} onClick={() => setStepList((prev) => prev.filter((_, j) => j !== idx))} aria-label={`Удалить шаг ${idx + 1}`} title="Удалить шаг">
+                  <Icon name="trash" size={16} />
+                </button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <button type="button" className="btn small ghost" onClick={() => setStepList((prev) => [...prev, ''])}>
+              <Icon name="plus" size={16} /> Добавить шаг
+            </button>
+          </div>
+        </div>
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
           <span className="label" id="editor-techniques">
             Кулинарные приёмы (определяют уровень сложности)
@@ -262,7 +332,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
           {errors.join(' ')}
         </Banner>
       )}
-      <button className="btn primary big" disabled={busy} onClick={() => void save()}>
+      <button type="button" className="btn primary big" disabled={busy} onClick={() => void save()}>
         {initial ? 'Сохранить изменения' : 'Сохранить рецепт'}
       </button>
     </div>
