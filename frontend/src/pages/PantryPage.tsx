@@ -7,9 +7,9 @@ import { Icon } from '../ui/icons';
 import { Banner, Empty, ErrorBox, Field, Loading, NumberInput, PageHead, Sheet } from '../ui/kit';
 import { ProductPicker } from '../ui/ProductPicker';
 import { addDaysIso, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
-import { plural, quantity } from '../lib/format';
+import { num, plural, quantity } from '../lib/format';
 import { PANTRY_DATE_PRESETS } from '../lib/menuAnalytics';
-import { normalizeSearch, quickAdjustPantryQty } from '../lib/shopping';
+import { formatPantryText, normalizeSearch, quickAdjustPantryQty } from '../lib/shopping';
 
 const LOCATIONS = ['Холодильник', 'Морозилка', 'Кладовая', 'Куплено'];
 
@@ -147,10 +147,31 @@ export default function PantryPage() {
         title="Что есть дома"
         subtitle="Учитываются в списке покупок по датам готовки, если срок годности не истёк."
         actions={
-          canWrite ? (
-            <button type="button" className="btn primary" onClick={() => setEditing('new')}>
-              <Icon name="plus" size={18} /> Добавить
-            </button>
+          items.length > 0 || canWrite ? (
+            <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={async () => {
+                    const text = formatPantryText(items, catalog);
+                    try {
+                      await navigator.clipboard.writeText(text);
+                      toast('Список остатков скопирован', { tone: 'success' });
+                    } catch {
+                      toast('Не удалось скопировать список', { tone: 'error' });
+                    }
+                  }}
+                >
+                  <Icon name="copy" size={18} /> Скопировать
+                </button>
+              )}
+              {canWrite && (
+                <button type="button" className="btn primary" onClick={() => setEditing('new')}>
+                  <Icon name="plus" size={18} /> Добавить
+                </button>
+              )}
+            </div>
           ) : undefined
         }
       />
@@ -177,7 +198,7 @@ export default function PantryPage() {
               <input
                 type="search"
                 className="input"
-                placeholder="Найти в остатках…"
+                placeholder="Найти в остаткаx…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Поиск по остаткам"
@@ -346,6 +367,7 @@ function PantrySheet({ item, locations, today, onClose, onSaved }: { item: Pantr
   // product's base unit (spoons are not offered: nobody keeps «3 ложки» of a product at home).
   const units = product ? availableDisplayUnits(product).filter((u) => !['tbsp', 'tsp', 'pinch'].includes(u)) : [];
   const chosen = units.includes(unit) ? unit : (product?.base_unit ?? 'g');
+  const qtyPresets = chosen === 'pcs' ? [1, 2, 4, 6, 10] : chosen === 'kg' || chosen === 'l' ? [0.5, 1, 2] : [100, 250, 500, 1000];
   const baseQty = product && amount !== null && Number.isFinite(amount) && amount > 0 ? toBase(product, amount, chosen) : null;
   const amountBad = amount !== null && (baseQty === null || baseQty > 1_000_000);
   const valid = product && baseQty !== null && !amountBad;
@@ -384,19 +406,34 @@ function PantrySheet({ item, locations, today, onClose, onSaved }: { item: Pantr
           />
         )}
         {product && (
-          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
-            <Field label="Количество" hint="Как покупали: с кожурой и упаковкой" error={amountBad ? 'Число больше нуля.' : undefined}>
-              <NumberInput decimal value={amount} onChange={setAmount} invalid={amountBad} style={{ width: 140 }} />
-            </Field>
-            <Field label="Единица">
-              <select className="input" value={chosen} onChange={(e) => setUnit(e.target.value as RecipeUnit)} style={{ width: 100 }}>
-                {units.map((u) => (
-                  <option key={u} value={u}>
-                    {UNIT_NAMES[u]}
-                  </option>
-                ))}
-              </select>
-            </Field>
+          <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+            <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+              <Field label="Количество" hint="Как покупали: с кожурой и упаковкой" error={amountBad ? 'Число больше нуля.' : undefined}>
+                <NumberInput decimal value={amount} onChange={setAmount} invalid={amountBad} style={{ width: 140 }} />
+              </Field>
+              <Field label="Единица">
+                <select className="input" value={chosen} onChange={(e) => setUnit(e.target.value as RecipeUnit)} style={{ width: 100 }}>
+                  {units.map((u) => (
+                    <option key={u} value={u}>
+                      {UNIT_NAMES[u]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <div className="chips" role="group" aria-label="Быстрый выбор количества">
+              {qtyPresets.map((val) => (
+                <button
+                  type="button"
+                  key={val}
+                  className="chip small"
+                  aria-pressed={amount === val}
+                  onClick={() => setAmount(val)}
+                >
+                  {num(val, 1)} {UNIT_NAMES[chosen]}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
