@@ -19,7 +19,9 @@ describe('shopping helpers', () => {
 
   it('guesses store department from catalog product names and household keywords', () => {
     expect(guessDepartment('хлеб бородинский', cat)).toBe('Хлеб');
+    expect(guessDepartment('бородинский хлеб', cat)).toBe('Хлеб');
     expect(guessDepartment('молоко 2,5%', cat)).toBe('Молочные продукты и яйца');
+    expect(guessDepartment('яблоки зеленые', cat)).toBe('Овощи и фрукты');
     expect(guessDepartment('Бумажные салфетки', cat)).toBe(HOUSEHOLD_DEPARTMENT);
     expect(guessDepartment('Непонятная редкость 123', cat)).toBe(FALLBACK_DEPARTMENT);
     expect(guessDepartment('   ', cat)).toBe(FALLBACK_DEPARTMENT);
