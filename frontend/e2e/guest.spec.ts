@@ -576,6 +576,117 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(noPriceBtn).toHaveAttribute('aria-pressed', 'true');
     await noHorizontalScroll(page);
   });
+
+  test('complete ux suite: CityChooser quick-picks, price edit, pantry presets/copy, profile BMI/water, habits goal, cooking filter, favorites/articles/recipes work at 360 px', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // 1. CityChooser popular city quick-picks, empty search & clear; then edit own price row
+    await page.goto('./#/settings/shopping');
+    const popularCities = page.getByRole('group', { name: 'Популярные города' });
+    await expect(popularCities).toBeVisible();
+    await page.getByPlaceholder('Или найдите город вручную').fill('НесуществующийГород999');
+    await expect(page.getByText('Города с таким названием не нашлось.')).toBeVisible();
+    await page.getByRole('button', { name: 'Очистить поиск города' }).click();
+    await expect(popularCities).toBeVisible();
+    await popularCities.getByRole('button', { name: 'Москва', exact: true }).click();
+    await expect(page.getByText('Москва, Москва')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Цена', exact: true }).click();
+    let priceDlg = page.getByRole('dialog');
+    const pricePicker = priceDlg.getByRole('combobox', { name: 'Продукт' });
+    await pricePicker.click();
+    await pricePicker.fill('Картофель');
+    await priceDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await priceDlg.getByLabel('Цена, ₽').fill('90');
+    await priceDlg.getByLabel(/Размер упаковки|Цена за/).fill('1');
+    await priceDlg.getByLabel('Ед.').selectOption('kg');
+    await priceDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText(/Цена сохранена/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Изменить цену: Картофель' }).click();
+    priceDlg = page.getByRole('dialog');
+    await expect(priceDlg.getByRole('heading', { name: 'Изменить цену' })).toBeVisible();
+    await priceDlg.getByLabel('Цена, ₽').fill('120');
+    await priceDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText(/Цена обновлена/)).toBeVisible();
+    await expect(page.getByText('120 ₽ за 1 кг')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 2. Pantry quick quantity preset & copy list
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const pantryDlg = page.getByRole('dialog');
+    const pantryPicker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await pantryPicker.click();
+    await pantryPicker.fill('Картофель');
+    await pantryDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await pantryDlg.getByRole('group', { name: 'Быстрый выбор количества' }).getByRole('button', { name: '500 г' }).click();
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.locator('.pantry-line')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Скопировать' }).click();
+    await expect(page.getByText('Список остатков скопирован')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 3. Profile BMI readout & water preset chips
+    await page.goto('./#/profile');
+    await page.getByRole('button', { name: /^Изменить:/ }).first().click();
+    const memberDlg = page.getByRole('dialog');
+    await memberDlg.getByRole('button', { name: 'По цели калорий' }).click();
+    await memberDlg.getByLabel('Рост, см').fill('175');
+    await memberDlg.getByLabel('Вес, кг').fill('70');
+    await expect(memberDlg.getByText(/ИМТ ≈ 22[,.]9/)).toBeVisible();
+    await memberDlg.getByLabel('Цель, ккал в день').fill('2100');
+    await memberDlg.getByRole('group', { name: 'Быстрый выбор нормы воды' }).getByRole('button', { name: /^2[\s\u00a0]500 мл$/ }).click();
+    await memberDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText(/вода 2,5 л/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 4. Habits inline water goal switcher & today badge
+    await page.goto('./#/habits');
+    await page.getByRole('button', { name: 'Изменить цель' }).click();
+    await page.getByRole('group', { name: 'Цель по воде в день' }).getByRole('button', { name: '3 л' }).click();
+    await expect(page.getByText(/Цель 3 л/)).toBeVisible();
+    await page.getByLabel('Новая привычка').fill('Витамины утром');
+    await page.getByRole('button', { name: 'Добавить привычку' }).click();
+    await expect(page.getByText('Сегодня: 0/1')).toBeVisible();
+    await page.getByLabel('Сегодня: Витамины утром').click();
+    await expect(page.getByText('Сегодня: 1/1')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 5. Cooking «Только неготовые» filter
+    await page.goto('./#/cooking');
+    await page.locator('.cook-task').first().getByRole('button', { name: 'Приготовлено' }).click();
+    const onlyRemBtn = page.getByRole('button', { name: 'Только неготовые' });
+    await expect(onlyRemBtn).toBeVisible();
+    await onlyRemBtn.click();
+    await expect(onlyRemBtn).toHaveAttribute('aria-pressed', 'true');
+    await noHorizontalScroll(page);
+
+    // 6. Recipes «До 30 мин» pill + Favorites search clear
+    await page.goto('./#/recipes');
+    await page.getByRole('group', { name: 'Категории' }).getByRole('button', { name: 'До 30 мин' }).click();
+    await expect(page.getByRole('button', { name: 'Убрать фильтр: До 30 мин' })).toBeVisible();
+    await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+
+    await page.goto('./#/favorites');
+    await expect(page.getByText('Избранных: 1')).toBeVisible();
+    await page.getByLabel('Поиск в избранном и своих рецептах').fill('несуществующееблюдо999');
+    await expect(page.getByRole('heading', { name: 'Совпадений нет' })).toBeVisible();
+    await page.getByRole('button', { name: 'Сбросить поиск' }).click();
+    await expect(page.locator('.recipe-card')).toHaveCount(1);
+    await noHorizontalScroll(page);
+
+    // 7. Articles search clear & reading time estimate
+    await page.goto('./#/articles');
+    await expect(page.getByText(/^~\d+ мин$/).first()).toBeVisible();
+    await page.getByLabel('Поиск по статьям').fill('несуществующаятема999');
+    await expect(page.getByRole('heading', { name: 'Статей по запросу не найдено' })).toBeVisible();
+    await page.getByRole('button', { name: 'Сбросить поиск' }).click();
+    await expect(page.locator('.card-link').first()).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
