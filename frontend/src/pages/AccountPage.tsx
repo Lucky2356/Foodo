@@ -352,7 +352,25 @@ function AccountSettings() {
           </div>
           {inviteCode && (
             <Banner tone="ok" icon="copy">
-              Код приглашения: <strong style={{ userSelect: 'all' }}>{inviteCode}</strong>
+              <div className="row wrap between" style={{ ['--gap' as string]: '8px', alignItems: 'center' }}>
+                <span>
+                  Код приглашения: <strong style={{ userSelect: 'all' }}>{inviteCode}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(inviteCode);
+                      toast('Код приглашения скопирован', { tone: 'success' });
+                    } catch {
+                      toast('Не удалось скопировать код', { tone: 'error' });
+                    }
+                  }}
+                >
+                  <Icon name="copy" size={16} /> Скопировать код
+                </button>
+              </div>
             </Banner>
           )}
         </section>
@@ -457,7 +475,7 @@ export default function AccountPage() {
       {!server ? (
         <>
           <Banner icon="info">
-            {NATIVE_BUILD ? 'Приложение работает в гостевом режиме: аккаунты — на полной версии сайта с сервером.' : STATIC_BUILD ? 'Это гостевая версия сайта: аккаунты работают на полной версии с сервером.' : 'Сервер недоступен — сейчас можно пользоваться гостевым режимом.'} Всё остальное работает без аккаунта.
+            {NATIVE_BUILD ? 'Приложение работает в гостевом режиме: аккаунты — на полной версии сайта с сервером.' : STATIC_BUILD ? 'Это гостевая версия сайта: аккаунты работают на полной версии с сервером.' : 'Сервер недоступен — сейчас можно пользоваться гостевым режиме.'} Всё остальное работает без аккаунта.
           </Banner>
           <GuestDataCard />
         </>
