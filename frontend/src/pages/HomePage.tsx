@@ -112,6 +112,7 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
   const water = useLoad(() => gateway.water(member.id, 1), [gateway, member.id]);
   const total = water.data ? (water.data.totals[water.data.today] ?? 0) : 0;
   const goal = member.water_goal_ml ?? 2000;
+  const remainingMl = Math.max(0, goal - total);
   const add = async (ml: number) => {
     if (!canWrite) return;
     try {
@@ -144,10 +145,13 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
         </div>
         <div className="stack" style={{ ['--gap' as string]: '8px', minWidth: 0 }}>
           <span className="muted small">
-            {member.name}: цель {num(goal / 1000, 1)} л
+            {member.name}: цель {num(goal / 1000, 1)} л{remainingMl > 0 ? ` · осталось ${num(remainingMl)} мл` : ' · норма выполнена ✓'}
           </span>
           {canWrite && (
             <div className="row wrap">
+              <button type="button" className="btn small" onClick={() => void add(150)} aria-label="Добавить 150 мл воды">
+                +150 мл
+              </button>
               <button type="button" className="btn small primary" onClick={() => void add(250)} aria-label="Добавить 250 мл воды">
                 +250 мл
               </button>
@@ -167,6 +171,7 @@ function HabitsQuick({ member, canWrite }: { member: Member; canWrite: boolean }
   const habits = useLoad(() => gateway.habits(), [gateway]);
   const today = localDate(member.timezone ?? deviceTimeZone());
   const mine = (habits.data ?? []).filter((h) => h.member_id === member.id);
+  const doneToday = mine.filter((h) => h.marks.includes(today)).length;
 
   const toggleHabit = async (h: HabitView) => {
     if (!canWrite) return;
@@ -183,10 +188,17 @@ function HabitsQuick({ member, canWrite }: { member: Member; canWrite: boolean }
 
   return (
     <div className="card span-4 stack" style={{ ['--gap' as string]: '10px' }}>
-      <div className="row between">
-        <h3>Привычки сегодня</h3>
+      <div className="row between wrap" style={{ ['--gap' as string]: '8px' }}>
+        <div className="row" style={{ ['--gap' as string]: '8px', alignItems: 'center' }}>
+          <h3>Привычки сегодня</h3>
+          {mine.length > 0 && (
+            <span className={`badge ${doneToday === mine.length ? 'green' : ''}`}>
+              {doneToday}/{mine.length}
+            </span>
+          )}
+        </div>
         <Link to="/habits" className="small">
-          {mine.length > 0 ? 'Все 14 дней' : 'Добавить'}
+          {mine.length > 4 ? `Все (${mine.length})` : mine.length > 0 ? 'Все 14 дней' : 'Добавить'}
         </Link>
       </div>
       {mine.length === 0 ? (
@@ -307,6 +319,7 @@ function Dashboard() {
               <div style={{ textAlign: 'right' }}>
                 <div className="muted small">{activeMember.name}</div>
                 <div style={{ fontSize: 26, fontWeight: 750 }}>{kcal(day.totals.kcal.value)}</div>
+                {day.energy_target && <div className="muted tiny">цель {num(day.energy_target)} ккал</div>}
               </div>
             )}
           </div>
