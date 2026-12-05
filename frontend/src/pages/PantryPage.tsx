@@ -198,7 +198,7 @@ export default function PantryPage() {
               <input
                 type="search"
                 className="input"
-                placeholder="Найти в остаткаx…"
+                placeholder="Найти в остатках…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Поиск по остаткам"
