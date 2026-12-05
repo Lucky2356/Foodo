@@ -101,3 +101,105 @@ progress.macro-bar::-moz-progress-bar {
     justify-content: flex-end;
   }
 }
+
+/* ===== Stage C: Topbar, Sheet drag, Water & Habits ========================= */
+
+.topbar .icon-btn[aria-current='page'] {
+  background: var(--primary-soft);
+  color: var(--primary-soft-ink);
+}
+
+@media (max-width: 479px) {
+  .topbar {
+    gap: 4px;
+  }
+
+  .topbar .icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+}
+
+.sheet-drag-zone {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  touch-action: pan-x;
+}
+
+@media (min-width: 720px) {
+  .sheet-drag-zone {
+    touch-action: auto;
+  }
+}
+
+.water-log > summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+}
+
+.water-entries {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.water-entry {
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.habit-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 560px) {
+  .habit-days {
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+    gap: 5px;
+  }
+}
+
+.habit-day {
+  min-height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.habit-day:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.habit-day.is-today {
+  border-color: var(--primary);
+  border-width: 2px;
+}
+
+.habit-day.is-done {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink, #fff);
+}
+
+.habit-day:disabled {
+  cursor: default;
+  opacity: 0.75;
+}

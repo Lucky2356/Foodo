@@ -82,6 +82,36 @@ export default defineConfig(({ mode }) => {
             { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
             { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
+          shortcuts: [
+            {
+              name: 'Меню',
+              short_name: 'Меню',
+              description: 'План питания и калории',
+              url: './#/menu',
+              icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Покупки',
+              short_name: 'Покупки',
+              description: 'Список продуктов по отделам',
+              url: './#/shopping',
+              icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Готовка',
+              short_name: 'Готовка',
+              description: 'Что приготовить сегодня',
+              url: './#/cooking',
+              icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Остатки дома',
+              short_name: 'Дома',
+              description: 'Запасы и сроки годности',
+              url: './#/pantry',
+              icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2,json,ttf}'],

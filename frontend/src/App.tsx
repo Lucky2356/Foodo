@@ -188,6 +188,12 @@ function Shell() {
         <header className="topbar">
           <Brand />
           <span className="spacer" />
+          <NavLink to="/cooking" className="icon-btn" aria-label="Готовка">
+            <Icon name="chef" />
+          </NavLink>
+          <NavLink to="/pantry" className="icon-btn" aria-label="Остатки дома">
+            <Icon name="box" />
+          </NavLink>
           <NavLink to="/habits" className="icon-btn" aria-label="Вода и привычки">
             <Icon name="drop" />
           </NavLink>

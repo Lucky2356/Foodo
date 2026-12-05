@@ -1,19 +1,25 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Member } from '../engine';
+import type { HabitView } from '../data/types';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
-import { Banner, Empty, Loading, PageHead, Segmented } from '../ui/kit';
+import { Banner, Empty, Loading, NumberInput, PageHead, Segmented } from '../ui/kit';
 import { addDaysIso, dayMonth, localDate, timeZoneName, weekdayShort } from '../lib/dates';
-import { num } from '../lib/format';
+import { num, plural } from '../lib/format';
+import { formatWaterTime, habitStreak, MAX_WATER_ML, parseWaterMl } from '../lib/habits';
 
 function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) {
   const { gateway, reportError, toast } = useApp();
   const water = useLoad(() => gateway.water(member.id, 7), [gateway, member.id]);
+  const [customMl, setCustomMl] = useState<number | null>(null);
+  const tz = member.timezone ?? 'Europe/Moscow';
   const goal = member.water_goal_ml ?? 2000;
   const safeGoal = goal > 0 ? goal : 2000;
-  const today = water.data?.today ?? localDate(member.timezone ?? 'Europe/Moscow');
+  const today = water.data?.today ?? localDate(tz);
   const total = water.data?.totals[today] ?? 0;
+  const todayEntries = (water.data?.entries ?? []).filter((e) => e.local_date === today);
+
   const add = async (ml: number) => {
     if (!canWrite) return;
     try {
@@ -32,8 +38,12 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
       reportError(e);
     }
   };
+
+  const validCustomMl = parseWaterMl(customMl);
+  const showCustomHint = customMl !== null && !Number.isNaN(customMl) && validCustomMl === null;
   const days = Array.from({ length: 7 }, (_, i) => addDaysIso(today, i - 6));
   const max = Math.max(1, safeGoal, ...days.map((d) => water.data?.totals[d] ?? 0));
+
   return (
     <section className="card stack">
       <div className="row" style={{ ['--gap' as string]: '18px' }}>
@@ -43,7 +53,7 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
         <div className="grow">
           <h2 className="h3">Вода сегодня</h2>
           <p className="muted small">
-            Цель {num(safeGoal / 1000, 1)} л · день по времени: {timeZoneName(member.timezone ?? 'Europe/Moscow')}
+            Цель {num(safeGoal / 1000, 1)} л · день по времени: {timeZoneName(tz)}
           </p>
         </div>
       </div>
@@ -53,12 +63,38 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
         </Banner>
       )}
       {canWrite && (
-        <div className="row wrap">
-          {[150, 250, 330, 500].map((ml) => (
-            <button key={ml} className={`btn ${ml === 250 ? 'primary' : ''}`} onClick={() => void add(ml)}>
-              <Icon name="drop" size={18} /> +{ml} мл
+        <div className="stack" style={{ ['--gap' as string]: '10px' }}>
+          <div className="row wrap">
+            {[150, 250, 330, 500].map((ml) => (
+              <button key={ml} className={`btn ${ml === 250 ? 'primary' : ''}`} onClick={() => void add(ml)}>
+                <Icon name="drop" size={18} /> +{ml} мл
+              </button>
+            ))}
+          </div>
+          <form
+            className="row wrap"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (validCustomMl === null) return;
+              const ml = validCustomMl;
+              setCustomMl(null);
+              await add(ml);
+            }}
+          >
+            <NumberInput
+              value={customMl}
+              onChange={setCustomMl}
+              min={1}
+              max={MAX_WATER_ML}
+              placeholder="Свой объём, мл"
+              aria-label="Свой объём воды в миллилитрах"
+              style={{ flex: '1 1 160px' }}
+            />
+            <button className="btn" type="submit" disabled={validCustomMl === null}>
+              Добавить
             </button>
-          ))}
+          </form>
+          {showCustomHint && <p className="tiny muted">Укажите целое число от 1 до {num(MAX_WATER_ML)} мл.</p>}
         </div>
       )}
       <div
@@ -77,6 +113,47 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
           );
         })}
       </div>
+      {todayEntries.length > 0 && (
+        <details className="water-log">
+          <summary className="small muted">Записи за сегодня ({todayEntries.length})</summary>
+          <ul className="water-entries">
+            {todayEntries.map((entry) => {
+              const time = formatWaterTime(entry.created_at, tz);
+              return (
+                <li key={entry.id} className="row water-entry">
+                  <span className="grow small">
+                    <strong>+{num(entry.amount_ml)} мл</strong>
+                    {time && <span className="muted"> · {time}</span>}
+                  </span>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      aria-label={`Удалить ${num(entry.amount_ml)} мл${time ? ` (${time})` : ''}`}
+                      onClick={async () => {
+                        try {
+                          await gateway.deleteWater(entry.id);
+                          water.reload();
+                          toast(`Удалено: ${num(entry.amount_ml)} мл`, {
+                            undo: async () => {
+                              await gateway.addWater(member.id, entry.amount_ml);
+                              water.reload();
+                            },
+                          });
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      }}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
@@ -110,6 +187,18 @@ export default function HabitsPage() {
     } catch (err) {
       reportError(err);
     }
+  };
+  const toggleHabitDay = async (h: HabitView, day: string, nextDone: boolean) => {
+    if (!canWrite) return;
+    // Optimistically update marks; the saved state replaces it and failure rolls back on reload.
+    const marks = nextDone ? (h.marks.includes(day) ? h.marks : [...h.marks, day].sort()) : h.marks.filter((d) => d !== day);
+    habits.setData((habits.data ?? []).map((x) => (x.id === h.id ? { ...x, marks } : x)));
+    try {
+      await gateway.markHabit(h.id, day, nextDone);
+    } catch (e) {
+      reportError(e);
+    }
+    habits.reload();
   };
   const today = localDate(member.timezone ?? 'Europe/Moscow');
   const days = Array.from({ length: 14 }, (_, i) => addDaysIso(today, i - 13));
@@ -147,29 +236,26 @@ export default function HabitsPage() {
         )}
         {mine.map((h) => {
           const done = h.marks.includes(today);
+          const streak = habitStreak(h.marks, today);
+          const recentCount = days.filter((d) => h.marks.includes(d)).length;
           return (
-            <div key={h.id} className="stack" style={{ ['--gap' as string]: '6px' }}>
-              <div className="row">
+            <div key={h.id} className="stack" style={{ ['--gap' as string]: '8px' }}>
+              <div className="row wrap">
                 <input
                   type="checkbox"
                   className="check"
                   checked={done}
                   disabled={!canWrite}
                   aria-label={`Сегодня: ${h.name}`}
-                  onChange={async () => {
-                    if (!canWrite) return;
-                    // The tick shows at once; the saved state replaces it, a failure rolls it back.
-                    const marks = done ? h.marks.filter((d) => d !== today) : [...h.marks, today];
-                    habits.setData((habits.data ?? []).map((x) => (x.id === h.id ? { ...x, marks } : x)));
-                    try {
-                      await gateway.markHabit(h.id, today, !done);
-                    } catch (e) {
-                      reportError(e);
-                    }
-                    habits.reload();
-                  }}
+                  onChange={() => void toggleHabitDay(h, today, !done)}
                 />
                 <strong className="grow">{h.name}</strong>
+                {streak > 0 && (
+                  <span className="badge green">
+                    Подряд: {streak} {plural(streak, 'день', 'дня', 'дней')}
+                  </span>
+                )}
+                <span className="badge">{recentCount}/14</span>
                 {canWrite && (
                   <button
                     className="icon-btn small"
@@ -196,10 +282,26 @@ export default function HabitsPage() {
                   </button>
                 )}
               </div>
-              <div className="row" style={{ ['--gap' as string]: '4px' }} role="img" aria-label={`За две недели отмечено ${days.filter((d) => h.marks.includes(d)).length} из 14 дней`}>
-                {days.map((d) => (
-                  <span key={d} title={dayMonth(d)} style={{ width: 14, height: 14, borderRadius: 4, background: h.marks.includes(d) ? 'var(--primary)' : 'var(--surface-3)' }} />
-                ))}
+              <div className="habit-days" role="group" aria-label={`${h.name} за 14 дней: отмечено ${recentCount} из 14`}>
+                {days.map((d) => {
+                  const marked = h.marks.includes(d);
+                  const dayNum = Number(d.slice(8, 10));
+                  const isToday = d === today;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`habit-day${marked ? ' is-done' : ''}${isToday ? ' is-today' : ''}`}
+                      disabled={!canWrite}
+                      aria-pressed={marked}
+                      aria-label={`${h.name}: ${dayMonth(d)}${isToday ? ' (сегодня)' : ''}`}
+                      title={`${dayMonth(d)}${isToday ? ' · сегодня' : ''}`}
+                      onClick={() => void toggleHabitDay(h, d, !marked)}
+                    >
+                      {dayNum}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );

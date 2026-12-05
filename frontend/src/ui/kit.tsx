@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import type { InputHTMLAttributes, PointerEvent, ReactNode } from 'react';
 import { formatNumberInput, parseNumberInput } from '../lib/numbers';
 import type { Recipe } from '../engine';
 import { useApp } from '../state/app';
@@ -23,11 +23,17 @@ export function PageHead({ eyebrow, title, subtitle, actions }: { eyebrow?: stri
 export function Sheet({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ id: number; startY: number } | null>(null);
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
   // The latest onClose without re-running the effect: parents pass a new arrow on every render, and a
   // re-run would steal focus back to the first field while the user types.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
+    setDragY(0);
+    setDragging(false);
+    dragRef.current = null;
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
@@ -61,20 +67,58 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
       prev?.focus?.();
     };
   }, [open]);
+
+  const onDragStart = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && (e.button !== 0 || window.innerWidth >= 720)) return;
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+    dragRef.current = { id: e.pointerId, startY: e.clientY };
+    setDragging(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const onDragMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current || dragRef.current.id !== e.pointerId) return;
+    setDragY(Math.max(0, e.clientY - dragRef.current.startY));
+  };
+
+  const onDragEnd = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current || dragRef.current.id !== e.pointerId) return;
+    const dy = e.type === 'pointercancel' ? 0 : Math.max(0, e.clientY - dragRef.current.startY);
+    dragRef.current = null;
+    setDragging(false);
+    setDragY(0);
+    if (dy > 80) closeRef.current();
+  };
+
   if (!open) return null;
   // Rendered into <body>: a transformed ancestor (a page or card animation) would otherwise become
   // the containing block of this fixed overlay and push it off screen.
   return createPortal(
     <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
-        <div className="sheet-grip" />
-        <div className="sheet-head">
-          <h2 id={titleId} className="grow" style={{ fontSize: 21 }}>
-            {title}
-          </h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Закрыть">
-            <Icon name="close" />
-          </button>
+      <div
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        ref={ref}
+        style={dragY > 0 ? { transform: `translate3d(0, ${dragY}px, 0)`, transition: dragging ? 'none' : 'transform 0.2s var(--ease)' } : dragging ? { transition: 'none' } : undefined}
+      >
+        <div
+          className="sheet-drag-zone"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
+        >
+          <div className="sheet-grip" />
+          <div className="sheet-head">
+            <h2 id={titleId} className="grow" style={{ fontSize: 21 }}>
+              {title}
+            </h2>
+            <button className="icon-btn" onClick={onClose} aria-label="Закрыть">
+              <Icon name="close" />
+            </button>
+          </div>
         </div>
         {/* Only the body scrolls: the title and the action buttons stay on screen however long it is. */}
         <div className="sheet-body">{children}</div>
