@@ -806,7 +806,7 @@ function CookMode({
 function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
   const { gateway, household, reportError, toast, bump } = useApp();
   const { record, loading, error } = useCurrentMenu();
-  const members = household?.members ?? [];
+  const members = useMemo(() => household?.members ?? [], [household?.members]);
   const [target, setTarget] = useState<{ date: string; slot: string } | null>(null);
   const [who, setWho] = useState<string[]>(members.map((m) => m.id));
   const [busy, setBusy] = useState(false);

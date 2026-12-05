@@ -1,11 +1,16 @@
 import { useId, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import type { MenuSummary } from '../data/types';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
 import { Banner, Chip, Empty, ErrorBox, Loading, PageHead, Sheet } from '../ui/kit';
 import { addDaysIso, dayMonth } from '../lib/dates';
 import { plural } from '../lib/format';
 import { normalizeSearch } from '../lib/shopping';
+
+function titleOf(m: MenuSummary): string {
+  return m.title || `${dayMonth(m.start_date)} — ${dayMonth(addDaysIso(m.start_date, m.days - 1))}`;
+}
 
 export default function MenuHistoryPage() {
   const { gateway, canWrite, currentMenuId, setCurrentMenuId, reportError, toast } = useApp();
@@ -19,8 +24,6 @@ export default function MenuHistoryPage() {
   const renameId = useId();
   const menus = useMemo(() => data ?? [], [data]);
   const q = normalizeSearch(query);
-
-  const titleOf = (m: (typeof menus)[number]) => m.title || `${dayMonth(m.start_date)} — ${dayMonth(addDaysIso(m.start_date, m.days - 1))}`;
 
   const visibleMenus = useMemo(
     () =>
@@ -70,7 +73,7 @@ export default function MenuHistoryPage() {
     }
   };
 
-  const row = (m: (typeof menus)[number]) => {
+  const row = (m: MenuSummary) => {
     const label = titleOf(m);
     return (
       <div key={m.id} className="card row">

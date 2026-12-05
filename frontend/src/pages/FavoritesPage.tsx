@@ -4,7 +4,7 @@ import { useApp } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
 import { Icon } from '../ui/icons';
 import { Chip, Empty, PageHead } from '../ui/kit';
-import { CATEGORY_NAMES, matchesSearch } from '../lib/recipes';
+import { CATEGORY_NAMES, matchesSearch, searchTokens } from '../lib/recipes';
 import { RecipeCard } from './RecipesPage';
 
 export default function FavoritesPage() {
@@ -13,6 +13,7 @@ export default function FavoritesPage() {
   const { catalog, custom } = useFullCatalog();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  const tokens = useMemo(() => searchTokens(query), [query]);
 
   const favList = useMemo(
     () => [...favorites].map((id) => catalog.recipes[id]).filter((r): r is NonNullable<typeof r> => Boolean(r)),
@@ -26,7 +27,7 @@ export default function FavoritesPage() {
 
   const filterRecipe = (r: NonNullable<(typeof favList)[number]>) => {
     if (category && r.category !== category) return false;
-    if (query.trim() && !matchesSearch(catalog, r, query)) return false;
+    if (tokens.length > 0 && !matchesSearch(`${r.name} ${r.description}`, tokens)) return false;
     return true;
   };
 
