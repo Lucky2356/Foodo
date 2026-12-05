@@ -1,13 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../state/app';
+import { snapshotCatalog } from '../engine';
+import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Banner, Empty, ErrorBox, Loading, PageHead, RecipeCover } from '../ui/kit';
-import { cookingPlan } from '../lib/cooking';
+import { cookingPlan, summarizeCookDayIngredients } from '../lib/cooking';
 import type { CookDay, CookTask } from '../lib/cooking';
 import { dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
-import { minutes, num, plural } from '../lib/format';
+import { minutes, num, plural, quantity } from '../lib/format';
 import { SLOT_NAMES } from '../lib/recipes';
 
 function portionsLabel(n: number): string {
@@ -17,10 +18,21 @@ function portionsLabel(n: number): string {
 
 /** «Готовка»: what to cook on which day, for how many portions, and what goes to the fridge. */
 export default function CookingPage() {
-  const { household, canWrite, gateway, reportError, toast } = useApp();
+  const { household, canWrite, catalog, gateway, reportError, toast } = useApp();
   const { record, loading, error, reload } = useCurrentMenu();
+  const pantry = useLoad(() => gateway.listPantry(), [gateway]);
+  const [expandAll, setExpandAll] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const plan = useMemo(() => (record ? cookingPlan(record.menu, record.cooked_batches) : []), [record]);
+
+  const done = useMemo(() => plan.filter((d) => d.date < today && d.tasks.every((t) => t.cooked)), [plan, today]);
+  const open = useMemo(() => plan.filter((d) => !done.includes(d)), [plan, done]);
+  const snap = useMemo(() => (record ? snapshotCatalog(record.menu, catalog) : catalog), [record, catalog]);
+  const nextUncookedDay = useMemo(() => open.find((d) => d.tasks.some((t) => !t.cooked)) ?? null, [open]);
+  const miseEnPlace = useMemo(
+    () => (nextUncookedDay ? summarizeCookDayIngredients(nextUncookedDay, snap, pantry.data ?? [], today) : []),
+    [nextUncookedDay, snap, pantry.data, today],
+  );
 
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} />;
@@ -49,14 +61,11 @@ export default function CookingPage() {
       const r = await gateway.cook(record.id, task.batchId);
       toast(r.created ? `${task.recipe?.name ?? 'Блюдо'}: приготовлено, продукты списаны из остатков дома` : 'Это блюдо уже отмечено', { tone: 'success' });
       reload();
+      pantry.reload();
     } catch (e) {
       reportError(e);
     }
   };
-
-  // Days before today with everything cooked fold away; anything left uncooked stays visible.
-  const done = plan.filter((d) => d.date < today && d.tasks.every((t) => t.cooked));
-  const open = plan.filter((d) => !done.includes(d));
 
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '18px' }}>
@@ -65,9 +74,16 @@ export default function CookingPage() {
         title="Готовка"
         subtitle="Что приготовить и когда. Отметьте «Приготовлено» — продукты спишутся из того, что есть дома."
         actions={
-          <Link className="btn ghost small" to="/shopping">
-            <Icon name="cart" size={16} /> Покупки
-          </Link>
+          <>
+            {open.length > 2 && (
+              <button type="button" className="btn ghost small" aria-expanded={expandAll} onClick={() => setExpandAll((v) => !v)}>
+                {expandAll ? 'Свернуть дальние дни' : 'Развернуть все дни'}
+              </button>
+            )}
+            <Link className="btn ghost small" to="/shopping">
+              <Icon name="cart" size={16} /> Покупки
+            </Link>
+          </>
         }
       />
       {!canWrite && (
@@ -75,14 +91,44 @@ export default function CookingPage() {
           Доступ «только просмотр»: отмечать приготовление и списывать остатки могут редактор и владелец семьи.
         </Banner>
       )}
+      {nextUncookedDay && miseEnPlace.length > 0 && (
+        <details className="card mise-en-place">
+          <summary className="row between" style={{ cursor: 'pointer', listStyle: 'none' }}>
+            <span className="row" style={{ ['--gap' as string]: '8px' }}>
+              <Icon name="box" size={18} />
+              <strong>Что достать для готовки ({humanDate(nextUncookedDay.date, today).toLowerCase()})</strong>
+            </span>
+            <span className="row" style={{ ['--gap' as string]: '6px' }}>
+              <span className="badge">{miseEnPlace.length} поз.</span>
+              <Icon name="down" size={16} />
+            </span>
+          </summary>
+          <ul className="mise-list" style={{ marginTop: 12 }}>
+            {miseEnPlace.map((item) => (
+              <li key={`${item.productId}:${item.unit}`} className="mise-row row between wrap">
+                <div className="stack" style={{ ['--gap' as string]: '2px', minWidth: 0 }}>
+                  <span style={{ fontWeight: 600 }}>
+                    {item.name}
+                    {item.atHome && <span className="badge green" style={{ marginLeft: 6 }}>есть дома</span>}
+                  </span>
+                  <span className="muted tiny">{item.recipes.join(', ')}</span>
+                </div>
+                <span className="num small" style={{ fontWeight: 650 }}>
+                  {quantity(item.qty, item.unit)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {open.length === 0 && (
         <Empty icon="check" title="Всё приготовлено">
           По этому меню готовить больше нечего.
         </Empty>
       )}
-      {/* Today and the next cooking day are open; later days fold into one line each. */}
+      {/* Today and the next cooking day are open; later days fold into one line each unless expanded. */}
       {open.map((day, i) => (
-        <CookDaySection key={day.date} day={day} today={today} canWrite={canWrite} onCook={cook} folded={i >= 2} />
+        <CookDaySection key={day.date} day={day} today={today} canWrite={canWrite} onCook={cook} folded={!expandAll && i >= 2} />
       ))}
       {done.length > 0 && (
         <details className="disclosure">
