@@ -317,7 +317,18 @@ export default function RecipesPage() {
         </button>
       </div>
       <div className="chips" role="group" aria-label="Категории">
-        <Chip on={category === null && !onlyFav && !onlyOwn && !fromPantry} onClick={() => setParams((p) => { p.delete('cat'); p.delete('fav'); p.delete('own'); p.delete('pantry'); })}>
+        <Chip
+          on={category === null && !onlyFav && !onlyOwn && !fromPantry && maxTime === null}
+          onClick={() =>
+            setParams((p) => {
+              p.delete('cat');
+              p.delete('fav');
+              p.delete('own');
+              p.delete('pantry');
+              p.delete('time');
+            })
+          }
+        >
           Все
         </Chip>
         {hasPantry && (
@@ -346,6 +357,9 @@ export default function RecipesPage() {
             Мои ({custom.length})
           </Chip>
         )}
+        <Chip on={maxTime === 30} onClick={() => setParams((p) => setOrDel(p, 'time', maxTime === 30 ? null : '30'))}>
+          До 30 мин
+        </Chip>
         {Object.entries(CATEGORY_NAMES).map(([id, name]) => (
           <Chip key={id} on={category === id} onClick={() => setParams((p) => setOrDel(p, 'cat', category === id ? null : id))}>
             {name}
@@ -383,7 +397,17 @@ export default function RecipesPage() {
         </p>
       )}
       {results.length === 0 ? (
-        <Empty icon="search" title="Ничего не нашлось">
+        <Empty
+          icon="search"
+          title="Ничего не нашлось"
+          action={
+            query || category || activeChips.length > 0 ? (
+              <button type="button" className="btn ghost" onClick={() => setSearchParams({}, { replace: true })}>
+                Сбросить фильтры
+              </button>
+            ) : undefined
+          }
+        >
           Попробуйте другое слово или ослабьте фильтры.
         </Empty>
       ) : (
@@ -541,7 +565,7 @@ export default function RecipesPage() {
   );
 }
 
-function AddToMenuSheet({
+export function AddToMenuSheet({
   recipe,
   record,
   onClose,
