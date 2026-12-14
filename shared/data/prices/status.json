@@ -16,9 +16,9 @@
    ],
    "period": "2026-10",
    "file": "https://rosstat.gov.ru/storage/mediabank/sred_potreb_cen_10-2026.xlsx",
-   "checked_at": "2026-12-07T13:33:15+00:00",
+   "checked_at": "2026-12-14T19:22:46+00:00",
    "ok": true,
-   "updated_at": "2026-12-07T13:33:15+00:00"
+   "updated_at": "2026-12-14T19:22:46+00:00"
   },
   "magnit": {
    "name": "Магнит, magnit.ru",
@@ -30,7 +30,7 @@
    "offers": 1992,
    "products": 67,
    "requests": 83,
-   "checked_at": "2026-12-07T13:33:20+00:00",
+   "checked_at": "2026-12-14T19:22:52+00:00",
    "ok": false,
    "updated_at": "2026-10-26T09:03:23+00:00",
    "error": "Не удалось определить магазин, цены которого показывает сайт"
@@ -41,7 +41,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://5ka.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-12-07T14:00:29+00:00"
+   "checked_at": "2026-12-14T19:43:14+00:00"
   },
   "perekrestok": {
    "name": "perekrestok",
@@ -49,7 +49,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://www.perekrestok.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-12-07T14:00:30+00:00"
+   "checked_at": "2026-12-14T19:43:15+00:00"
   },
   "lenta": {
    "name": "lenta",
@@ -57,15 +57,15 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Страницы товаров закрыты проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-12-07T14:00:31+00:00"
+   "checked_at": "2026-12-14T19:43:16+00:00"
   },
   "auchan": {
    "name": "auchan",
    "collected": false,
-   "reachable": true,
-   "detail": "доступен",
+   "reachable": false,
+   "detail": "HTTP 403 https://www.auchan.ru/robots.txt",
    "reason": "Сайт закрыт проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-12-07T14:00:43+00:00"
+   "checked_at": "2026-12-14T19:43:17+00:00"
   },
   "okey": {
    "name": "okey",
@@ -73,11 +73,11 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Сайт отвечает, сбор цен ещё не реализован.",
-   "checked_at": "2026-12-07T14:00:47+00:00"
+   "checked_at": "2026-12-14T19:43:20+00:00"
   },
   "metro": {
    "name": "Metro, online.metro-cc.ru",
-   "checked_at": "2026-12-07T14:00:28+00:00",
+   "checked_at": "2026-12-14T19:43:13+00:00",
    "stores_on_site": 94,
    "uniform_online_price": true,
    "checked": [
@@ -85,253 +85,253 @@
      "city": "Москва",
      "store": 10,
      "pages": 386,
-     "failed": 0,
-     "products": 46
+     "failed": 1,
+     "products": 37
     },
     {
      "city": "Санкт-Петербург",
      "store": 15,
-     "pages": 46,
+     "pages": 37,
      "failed": 0,
-     "products": 46
+     "products": 37
     }
    ],
    "cities": [
     {
      "city": "Москва",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Санкт-Петербург",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Новосибирск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Екатеринбург",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Нижний Новгород",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Казань",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Самара",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Омск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Ростов-на-Дону",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Уфа",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Волгоград",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Пермь",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Красноярск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Воронеж",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Саратов",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Краснодар",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Тольятти",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Барнаул",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Ижевск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Ульяновск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Ярославль",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Иркутск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Тюмень",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Оренбург",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Новокузнецк",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Кемерово",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Рязань",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Томск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Астрахань",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Набережные Челны",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Липецк",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Киров",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Чебоксары",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Калининград",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Брянск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Курск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Магнитогорск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Тверь",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Ставрополь",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Владимир",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Смоленск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Калуга",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Орёл",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Волжский",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Владикавказ",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Сургут",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Стерлитамак",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Новороссийск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Балашиха",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Подольск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Пятигорск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Одинцово",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Копейск",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Серпухов",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Лобня",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Котельники",
-     "products": 46
+     "products": 37
     },
     {
      "city": "Семилуки",
-     "products": 46
+     "products": 37
     }
    ],
-   "product_urls": 99208,
-   "products": 46,
-   "observations": 2622,
-   "requests": 436,
+   "product_urls": 99471,
+   "products": 37,
+   "observations": 2109,
+   "requests": 427,
    "ok": true,
-   "updated_at": "2026-12-07T14:00:28+00:00"
+   "updated_at": "2026-12-14T19:43:13+00:00"
   },
   "dixy": {
    "name": "dixy",
@@ -339,7 +339,7 @@
    "reachable": false,
    "detail": "HTTP 403 https://dixy.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-12-07T14:00:48+00:00"
+   "checked_at": "2026-12-14T19:43:22+00:00"
   },
   "vkusvill": {
    "name": "vkusvill",
@@ -347,7 +347,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Сайт доступен, но вес и единица товара не публикуются в машиночитаемом виде — без них цена за кг была бы догадкой.",
-   "checked_at": "2026-12-07T14:00:51+00:00"
+   "checked_at": "2026-12-14T19:43:23+00:00"
   },
   "monetka": {
    "name": "monetka",
@@ -355,7 +355,7 @@
    "reachable": true,
    "detail": "доступен",
    "reason": "Страницы каталога закрыты проверкой браузера (Qrator): цены видны только после выполнения скрипта, а выдавать сборщик за браузер мы не будем.",
-   "checked_at": "2026-12-07T14:00:54+00:00"
+   "checked_at": "2026-12-14T19:43:25+00:00"
   },
   "globus": {
    "name": "globus",
@@ -363,15 +363,15 @@
    "reachable": false,
    "detail": "URLError: <urlopen error timed out> (https://online.globus.ru/robots.txt)",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-12-07T14:01:14+00:00"
+   "checked_at": "2026-12-14T19:43:46+00:00"
   },
   "spar": {
    "name": "spar",
    "collected": false,
-   "reachable": false,
-   "detail": "HTTP 307 https://myspar.ru/robots.txt",
-   "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-12-07T14:01:18+00:00"
+   "reachable": true,
+   "detail": "доступен",
+   "reason": "Сайт отвечает, сбор цен ещё не реализован.",
+   "checked_at": "2026-12-14T19:43:47+00:00"
   },
   "maria_ra": {
    "name": "maria_ra",
@@ -379,8 +379,8 @@
    "reachable": false,
    "detail": "HTTP 404 https://www.maria-ra.ru/robots.txt",
    "reason": "Сайт недоступен из сети GitHub Actions (блокировка или защита от ботов).",
-   "checked_at": "2026-12-07T14:01:19+00:00"
+   "checked_at": "2026-12-14T19:43:49+00:00"
   }
  },
- "generated_at": "2026-12-07T14:01:19+00:00"
+ "generated_at": "2026-12-14T19:43:49+00:00"
 }
