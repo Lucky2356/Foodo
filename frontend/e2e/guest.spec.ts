@@ -936,7 +936,7 @@ test.describe('guest mode (static site, no server)', () => {
 
     // 6. About live catalog totals
     await page.goto('./#/about');
-    await expect(page.getByText(/В базе сейчас: \d+ рецептов · \d+ продуктов · \d+ статей/)).toBeVisible();
+    await expect(page.getByText(/В базе сейчас: [\d\s\u00a0]+ рецептов · [\d\s\u00a0]+ продуктов · [\d\s\u00a0]+ статей/)).toBeVisible();
     await noHorizontalScroll(page);
   });
 });
