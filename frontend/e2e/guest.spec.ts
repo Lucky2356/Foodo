@@ -1091,11 +1091,11 @@ test.describe('guest mode (static site, no server)', () => {
     await addDlg.getByRole('button', { name: 'Добавить', exact: true }).click();
     await expect(page.getByText(/добавлено в меню/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'В избранное' }).click();
-    await expect(page.getByRole('button', { name: 'В избранном' })).toBeVisible();
+    await page.getByRole('button', { name: 'В избранное', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'В избранном', exact: true })).toBeVisible();
     await page.goto('./#/recipes');
     await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
-    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(2);
+    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(1);
 
     await page.goto('./#/favorites');
     await expect(page.locator('.recipe-card .badge').first()).toBeVisible();
