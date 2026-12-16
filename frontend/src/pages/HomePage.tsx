@@ -10,7 +10,7 @@ import { Banner, Chip, Loading, RecipeCover } from '../ui/kit';
 import { Illustration } from '../ui/illustrations';
 import { APP_NAME, STATIC_BUILD } from '../lib/config';
 import { addDaysIso, dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
-import { kcal, minutes, num, plural, rub } from '../lib/format';
+import { kcal, macroEnergyShare, minutes, num, plural, rub } from '../lib/format';
 import { habitStreak } from '../lib/habits';
 import { SLOT_NAMES, summarize } from '../lib/recipes';
 import { cookingPlan } from '../lib/cooking';
@@ -112,6 +112,7 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
   const water = useLoad(() => gateway.water(member.id, 1), [gateway, member.id]);
   const total = water.data ? (water.data.totals[water.data.today] ?? 0) : 0;
   const goal = member.water_goal_ml ?? 2000;
+  const pct = goal > 0 ? Math.min(100, Math.round((total / goal) * 100)) : 0;
   const remainingMl = Math.max(0, goal - total);
   const add = async (ml: number) => {
     if (!canWrite) return;
@@ -140,12 +141,12 @@ function WaterQuick({ member, canWrite }: { member: Member; canWrite: boolean })
         </Link>
       </div>
       <div className="water-quick-body">
-        <div className="ring big" style={{ ['--p' as string]: String(Math.min(100, Math.round((total / goal) * 100))) }}>
+        <div className="ring big" style={{ ['--p' as string]: String(pct) }}>
           <span>{num(total / 1000, 2)} л</span>
         </div>
         <div className="stack" style={{ ['--gap' as string]: '8px', minWidth: 0 }}>
           <span className="muted small">
-            {member.name}: цель {num(goal / 1000, 1)} л{remainingMl > 0 ? ` · осталось ${num(remainingMl)} мл` : ' · норма выполнена ✓'}
+            {member.name}: цель {num(goal / 1000, 1)} л{total > 0 ? ` (${pct}%)` : ''}{remainingMl > 0 ? ` · осталось ${num(remainingMl)} мл` : ' · норма выполнена ✓'}
           </span>
           {canWrite && (
             <div className="row wrap">
@@ -269,6 +270,7 @@ function Dashboard() {
     return b ? (menu?.snapshot.recipes[b.recipe_id] ?? catalog.recipes[b.recipe_id]) : undefined;
   };
   const day = memberToday(report, activeMember.id, date);
+  const dayShare = day ? macroEnergyShare(day.totals.protein.value, day.totals.fat.value, day.totals.carbs.value) : null;
   const cookToday = record ? (cookingPlan(record.menu, record.cooked_batches).find((d) => d.date === today)?.tasks.filter((t) => !t.cooked).length ?? 0) : 0;
 
   const pantryItems = pantry.data ?? [];
@@ -331,10 +333,19 @@ function Dashboard() {
               <div style={{ textAlign: 'right' }}>
                 <div className="muted small">{activeMember.name}</div>
                 <div style={{ fontSize: 26, fontWeight: 750 }}>{kcal(day.totals.kcal.value)}</div>
-                {day.energy_target && <div className="muted tiny">цель {num(day.energy_target)} ккал</div>}
+                {day.energy_target && (
+                  <div className="muted tiny">
+                    цель {num(day.energy_target)} ккал · {Math.round((day.totals.kcal.value / day.energy_target) * 100)}%
+                  </div>
+                )}
                 <div className="muted tiny">
                   Б {num(day.totals.protein.value)} · Ж {num(day.totals.fat.value)} · У {num(day.totals.carbs.value)} г
                 </div>
+                {dayShare && (
+                  <div className="muted tiny">
+                    Б/Ж/У {dayShare.proteinPct}/{dayShare.fatPct}/{dayShare.carbsPct}%
+                  </div>
+                )}
               </div>
             )}
           </div>
