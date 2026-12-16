@@ -1028,6 +1028,79 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByRole('link', { name: 'Рецепты из остатков' })).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('wave 8: PriceSheet pack chips, CityChooser reset, Home BJU/water %, RecipePage check-at-home & structured AddToMenu, Favorites pantry badges/sort work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // 1. CityChooser clear + PriceSheet 1-tap package size chips
+    await page.goto('./#/settings/shopping');
+    await page.getByRole('group', { name: 'Популярные города' }).getByRole('button', { name: 'Москва', exact: true }).click();
+    await expect(page.getByText('Москва, Москва')).toBeVisible();
+    await page.getByRole('button', { name: 'Сбросить город' }).click();
+    await expect(page.getByText('Москва, Москва')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Цена', exact: true }).click();
+    const priceDlg = page.getByRole('dialog');
+    const pricePicker = priceDlg.getByRole('combobox', { name: 'Продукт' });
+    await pricePicker.click();
+    await pricePicker.fill('Картофель');
+    await priceDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await priceDlg.getByLabel('Цена, ₽').fill('90');
+    const packChip = priceDlg.getByRole('group', { name: 'Быстрый выбор упаковки' }).getByRole('button', { name: '500 г' });
+    await packChip.click();
+    await expect(packChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(priceDlg.getByText(/≈ 180 ₽ за 1 кг/)).toBeVisible();
+    await priceDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText('90 ₽ за 500 г')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 2. HomePage daily macro % share & water goal %
+    await page.goto('./#/');
+    await expect(page.locator('.hero').getByText(/^Б\/Ж\/У \d+\/\d+\/\d+%$/)).toBeVisible();
+    await page.getByRole('button', { name: 'Добавить 250 мл воды' }).click();
+    await expect(page.getByText(/цель 2 л \(13%\)/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 3. Pantry -> RecipePage «Отметить что дома» & structured AddToMenuSheet -> FavoritesPage pantry sort
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const pantryDlg = page.getByRole('dialog');
+    const pantryPicker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await pantryPicker.click();
+    await pantryPicker.fill('Картофель');
+    await pantryDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await pantryDlg.getByLabel('Количество').fill('1500');
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    await page.goto('./#/recipes?pantry=1&sort=pantry');
+    await expect(page.locator('.recipe-card .badge').first()).toBeVisible();
+    await page.locator('.recipe-card a').first().click();
+
+    const checkHomeBtn = page.getByRole('button', { name: /^Отметить что дома \(\d+\)$/ });
+    await expect(checkHomeBtn).toBeVisible();
+    await checkHomeBtn.click();
+    await expect(page.getByText(/^Собрано \d+\//)).toBeVisible();
+    await expect(checkHomeBtn).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'В меню', exact: true }).click();
+    const addDlg = page.getByRole('dialog');
+    await expect(addDlg.getByText('День', { exact: true })).toBeVisible();
+    await expect(addDlg.getByText('Приём пищи', { exact: true })).toBeVisible();
+    await expect(addDlg.getByText(/^(Уже в приёме:|Сейчас приём пустой)$/)).toBeVisible();
+    await addDlg.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(page.getByText(/добавлено в меню/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'В избранное' }).click();
+    await page.goto('./#/recipes');
+    await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+
+    await page.goto('./#/favorites');
+    await expect(page.locator('.recipe-card .badge').first()).toBeVisible();
+    await page.getByLabel('Сортировка избранного').selectOption('pantry');
+    await expect(page.locator('.recipe-card').first().locator('.badge')).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {
