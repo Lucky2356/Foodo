@@ -396,6 +396,23 @@ export default function RecipesPage() {
           </button>
         </p>
       )}
+      {results.length > 0 && (
+        <div className="row between wrap" style={{ ['--gap' as string]: '10px' }}>
+          <span className="muted small">Найдено: {results.length}</span>
+          <select
+            className="input"
+            aria-label="Сортировка рецептов"
+            value={sort}
+            onChange={(e) => setParams((p) => setOrDel(p, 'sort', e.target.value === 'name' ? null : e.target.value))}
+            style={{ width: 'auto', minHeight: 36, padding: '6px 10px', fontSize: 14 }}
+          >
+            <option value="name">По названию</option>
+            <option value="time">Быстрые сначала</option>
+            <option value="kcal">Лёгкие сначала</option>
+            {hasPantry && <option value="pantry">Больше есть дома</option>}
+          </select>
+        </div>
+      )}
       {results.length === 0 ? (
         <Empty
           icon="search"
