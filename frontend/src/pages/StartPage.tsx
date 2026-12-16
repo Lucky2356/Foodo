@@ -13,7 +13,7 @@ import { Illustration } from '../ui/illustrations';
 import type { IllustrationName } from '../ui/illustrations';
 import { Chip, Empty, NumberInput, Stepper } from '../ui/kit';
 import { budgetError, rangeError } from '../lib/numbers';
-import { plural } from '../lib/format';
+import { num, plural } from '../lib/format';
 import { ProductPicker } from '../ui/ProductPicker';
 import { deviceTimeZone, localDate } from '../lib/dates';
 import { QUICK_EXCLUSIONS, quickExclusionsActive, SLOT_NAMES, toggleQuickExclusion } from '../lib/recipes';
@@ -257,6 +257,7 @@ export default function StartPage() {
   const current = STEPS[step]!;
   const total = STEPS.length;
   const allowAnyStepJump = existing.length > 0 || fromSummary;
+  const peopleCount = answers.adults + answers.children.length;
 
   return (
     <div className="wizard">
@@ -542,6 +543,17 @@ export default function StartPage() {
                   );
                 })}
               </div>
+              {(answers.liked_products.length > 0 || answers.disliked_products.length > 0) && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => updateAnswers((a) => ({ ...a, liked_products: [], disliked_products: [] }))}
+                  >
+                    Сбросить предпочтения
+                  </button>
+                </div>
+              )}
             </Field>
           </div>
         )}
@@ -647,6 +659,11 @@ export default function StartPage() {
                     </Chip>
                   ))}
                 </div>
+                {!budgetErr && answers.budget_rub !== null && answers.days > 0 && peopleCount > 0 && (
+                  <p className="muted tiny" style={{ margin: 0 }}>
+                    Ориентир: ≈ {num(Math.round(answers.budget_rub / (answers.days * peopleCount)))} ₽ на человека в день
+                  </p>
+                )}
               </div>
               <label className="switch-row">
                 <span className="grow">
