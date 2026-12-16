@@ -17,11 +17,13 @@ export function CityChooser({
   chainId,
   onCity,
   onChain,
+  onClear,
 }: {
   cityId: string | null;
   chainId: string | null;
   onCity: (city: City) => void | Promise<void>;
   onChain: (chain: Chain | null) => void | Promise<void>;
+  onClear?: () => void | Promise<void>;
 }) {
   const { reportError } = useApp();
   const [cities, setCities] = useState<City[]>([]);
@@ -63,9 +65,16 @@ export function CityChooser({
             </button>
           )}
           {city && (
-            <span className="badge green">
-              <Icon name="location" size={14} /> {city.name}, {city.region}
-            </span>
+            <>
+              <span className="badge green">
+                <Icon name="location" size={14} /> {city.name}, {city.region}
+              </span>
+              {onClear && (
+                <button type="button" className="btn ghost small" onClick={() => void onClear()} aria-label="Сбросить город">
+                  <Icon name="close" size={15} /> Сбросить город
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
