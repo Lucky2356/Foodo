@@ -149,6 +149,22 @@ export function quickAdjustPantryQty(qty: number, unit: BaseUnit, delta: 1 | -1)
   return next <= 1e-6 ? 0 : next;
 }
 
+/** Sorts pantry items with known expiry dates first (earliest first), then items without dates by name. */
+export function sortPantryByExpiry<T extends { expires: string | null; product_id: string }>(
+  items: readonly T[],
+  catalog: Catalog,
+): T[] {
+  const nameOf = (productId: string) => catalog.products[productId]?.name ?? productId;
+  return [...items].sort((a, b) => {
+    if (a.expires && b.expires) {
+      return a.expires.localeCompare(b.expires) || nameOf(a.product_id).localeCompare(nameOf(b.product_id), 'ru');
+    }
+    if (a.expires) return -1;
+    if (b.expires) return 1;
+    return nameOf(a.product_id).localeCompare(nameOf(b.product_id), 'ru');
+  });
+}
+
 /** Formats current pantry records into a copyable Russian checklist grouped by storage location. */
 export function formatPantryText(
   items: readonly { product_id: string; qty: number; unit: BaseUnit; location: string | null; expires: string | null }[],
