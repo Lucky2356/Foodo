@@ -12,7 +12,7 @@ import { macroError, rangeError, vitaminTargetError } from '../lib/numbers';
 import { ProductPicker } from '../ui/ProductPicker';
 import { storedTextScale, storedTheme } from '../lib/theme';
 import type { ThemeChoice } from '../lib/theme';
-import { bmiLabel, num, plural, rub } from '../lib/format';
+import { bmiLabel, macroEnergyShare, macroPresetGrams, num, plural, rub } from '../lib/format';
 import { QUICK_EXCLUSIONS, quickExclusionsActive, toggleQuickExclusion } from '../lib/recipes';
 import { deviceTimeZone, TIMEZONES, timeZoneName } from '../lib/dates';
 import type { IconName } from '../ui/icons';
@@ -29,6 +29,10 @@ const MORE_LINKS: { to: string; label: string; icon: IconName }[] = [
 const THEME_NAMES: Record<ThemeChoice, string> = { system: 'Как в системе', light: 'Светлая тема', dark: 'Тёмная тема' };
 const GOAL_SHORT: Record<NonNullable<Member['goal']>, string> = { maintain: 'поддержание', lose: 'снижение', gain: 'набор' };
 const WATER_GOAL_PRESETS = [1500, 2000, 2500, 3000] as const;
+const MACRO_RATIO_PRESETS: readonly { id: string; label: string; ratios: { p: number; f: number; c: number } }[] = [
+  { id: 'balanced', label: '30/30/40 · баланс', ratios: { p: 30, f: 30, c: 40 } },
+  { id: 'protein', label: '35/25/40 · больше белка', ratios: { p: 35, f: 25, c: 40 } },
+];
 
 function SettingsRow({ to, icon, title, value }: { to: string; icon: IconName; title: string; value: string }) {
   return (
@@ -46,7 +50,7 @@ function SettingsRow({ to, icon, title, value }: { to: string; icon: IconName; t
 }
 
 export default function ProfilePage() {
-  const { household, canWrite, gateway, user, reportError, toast, refreshHousehold } = useApp();
+  const { household, canWrite, catalog, gateway, user, reportError, toast, refreshHousehold } = useApp();
   const [editing, setEditing] = useState<Member | 'new' | null>(null);
   // Removal is confirmed first: undoing it would give the person a new id and detach them from the menu.
   const [removing, setRemoving] = useState<Member | null>(null);
@@ -135,6 +139,16 @@ export default function ProfilePage() {
           {household.members.map((m) => {
             const bans = m.restrictions.products.length + m.restrictions.categories.length + m.restrictions.allergens.length;
             const waterGoal = m.water_goal_ml ? num(m.water_goal_ml / 1000, 1) : null;
+            const diets = (m.diet_types ?? [])
+              .map((id) => catalog.reference.diet_types?.find((t) => t.id === id)?.name ?? id);
+            const mt = m.portion_mode === 'target' ? m.macro_targets : null;
+            const macroParts = mt
+              ? [
+                  mt.protein != null ? `Б ${num(mt.protein)}` : null,
+                  mt.fat != null ? `Ж ${num(mt.fat)}` : null,
+                  mt.carbs != null ? `У ${num(mt.carbs)}` : null,
+                ].filter(Boolean)
+              : [];
             return (
               <div key={m.id} className="card row" style={{ alignItems: 'flex-start' }}>
                 <span className="brand-mark" style={{ width: 44, height: 44, borderRadius: 15, fontWeight: 750, fontSize: 18 }}>
@@ -150,6 +164,16 @@ export default function ProfilePage() {
                     {waterGoal ? ` · вода ${waterGoal} л` : ''}
                     {bans > 0 ? ` · запретов: ${bans}` : ''}
                   </p>
+                  {(diets.length > 0 || macroParts.length > 0) && (
+                    <div className="row wrap" style={{ ['--gap' as string]: '4px', marginTop: 6 }}>
+                      {diets.map((d) => (
+                        <span key={d} className="badge green">
+                          {d}
+                        </span>
+                      ))}
+                      {macroParts.length > 0 && <span className="badge">{macroParts.join(' · ')} г</span>}
+                    </div>
+                  )}
                 </div>
                 {canWrite && (
                   <>
@@ -328,6 +352,10 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
   const invalid = Object.values(errors).some(Boolean);
   const bmi = !errors.height_cm && !errors.weight_kg ? bmiLabel(m.height_cm, m.weight_kg) : null;
   const estimate = estimateEnergy(m);
+  const macroKcalBase = !errors.kcal_target && m.kcal_target ? m.kcal_target : estimate.kcal;
+  const hasAnyMacro = macro.protein != null || macro.fat != null || macro.carbs != null;
+  const macroSumKcal = hasAnyMacro ? Math.round((macro.protein ?? 0) * 4 + (macro.fat ?? 0) * 9 + (macro.carbs ?? 0) * 4) : 0;
+  const macroShare = hasAnyMacro ? macroEnergyShare(macro.protein ?? 0, macro.fat ?? 0, macro.carbs ?? 0) : null;
   const active = quickExclusionsActive(m.restrictions);
   const save = async () => {
     setBusy(true);
@@ -465,6 +493,35 @@ export function MemberSheet({ member, onClose, onSaved }: { member: Member | nul
                     <NumberInput decimal placeholder="—" style={{ width: 96 }} value={macro.carbs ?? null} invalid={!!errors.carbs} onChange={(v) => setMacro('carbs', v)} />
                   </Field>
                 </div>
+                <div className="chips" role="group" aria-label="Быстрый выбор БЖУ">
+                  {MACRO_RATIO_PRESETS.map((preset) => {
+                    const grams = macroPresetGrams(macroKcalBase, preset.ratios);
+                    const isSelected = Boolean(grams && macro.protein === grams.protein && macro.fat === grams.fat && macro.carbs === grams.carbs);
+                    return (
+                      <button
+                        type="button"
+                        key={preset.id}
+                        className="chip small"
+                        disabled={!grams}
+                        aria-pressed={isSelected}
+                        onClick={() => grams && set('macro_targets', grams)}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                  {hasAnyMacro && (
+                    <button type="button" className="chip small" onClick={() => set('macro_targets', null)}>
+                      Сбросить БЖУ
+                    </button>
+                  )}
+                </div>
+                {hasAnyMacro && macroSumKcal > 0 && (
+                  <p className="muted tiny" style={{ margin: 0 }}>
+                    Из БЖУ: ≈ {num(macroSumKcal)} ккал
+                    {macroShare ? ` (${macroShare.proteinPct}% / ${macroShare.fatPct}% / ${macroShare.carbsPct}%)` : ''}
+                  </p>
+                )}
                 <p className="muted tiny">При заполнении генератор подбирает блюда ближе к заданным граммам с учётом допуска БЖУ из настроек питания.</p>
               </div>
             </div>
