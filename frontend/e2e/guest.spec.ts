@@ -750,7 +750,7 @@ test.describe('guest mode (static site, no server)', () => {
     const manualDlg = page.getByRole('dialog');
     await manualDlg.getByRole('group', { name: 'Быстрый выбор количества' }).getByRole('button', { name: '2 шт.' }).click();
     await manualDlg.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(page.locator('.shop-columns').getByText('2 шт.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Изменить: Салфетки' })).toContainText('2 шт.');
     await noHorizontalScroll(page);
 
     // 5. RecipePage BJU share & CookMode step pills
