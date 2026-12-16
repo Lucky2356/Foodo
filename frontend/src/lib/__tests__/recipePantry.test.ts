@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog, PantryItem, Product, Recipe } from '../../engine';
-import { buildMissingManualLines, formatRecipeIngredientsText, ingredientPantryMatch, recipePantryCoverage, similarRecipes } from '../recipePantry';
+import {
+  buildMissingManualLines,
+  formatFullRecipeText,
+  formatRecipeIngredientsText,
+  ingredientPantryMatch,
+  recipePantryCoverage,
+  similarRecipes,
+} from '../recipePantry';
 
 const potato: Product = {
   id: 'potato',
@@ -191,6 +198,14 @@ describe('formatRecipeIngredientsText', () => {
     expect(text).toContain('- Картофель — 0,6 кг');
     expect(text).toContain('- Молоко — 400 мл');
     expect(text).toMatch(/- Вода — 1[\s\u00a0]000 мл/);
+  });
+
+  it('formats complete recipe with preparation steps for clipboard sharing', () => {
+    const r = catalog.recipes.r1!;
+    const text = formatFullRecipeText(r, catalog, r.methods[0]!, 2);
+    expect(text).toContain('Блюдо r1 (2 порции):');
+    expect(text).toContain('Приготовление (плита, 20 мин (активно 10 мин)):');
+    expect(text).toContain('1. Сварить');
   });
 });
 
