@@ -736,6 +736,17 @@ export default function ShoppingPage() {
                 reportError(e);
               }
             }}
+            onClear={async () => {
+              try {
+                await gateway.updateHousehold({ city_id: null, store_chain_id: null });
+                await refreshHousehold();
+                await load();
+                setPlaceOpen(false);
+                toast('Город сброшен', { tone: 'success' });
+              } catch (e) {
+                reportError(e);
+              }
+            }}
           />
         </Sheet>
       )}
