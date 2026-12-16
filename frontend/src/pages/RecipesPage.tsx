@@ -269,7 +269,7 @@ export default function RecipesPage() {
   if (!familyBans && hasFamilyBans) activeChips.push({ key: 'bans', label: 'Без учёта запретов семьи', clear: () => setParams((p) => p.delete('bans')) });
   if (sort !== 'name') {
     const sortLabel = sort === 'time' ? 'Быстрые сначала' : sort === 'kcal' ? 'Лёгкие сначала' : 'Больше есть дома';
-    activeChips.push({ key: 'sort', label, clear: () => setParams((p) => p.delete('sort')) });
+    activeChips.push({ key: 'sort', label: sortLabel, clear: () => setParams((p) => p.delete('sort')) });
   }
 
   return (
