@@ -267,7 +267,7 @@ export default function RecipePage() {
                 </button>
               </>
             )}
-            <button type="button" className="btn ghost" onClick={() => void shareFullRecipe()}>
+            <button type="button" className="btn ghost" style={{ gridColumn: '1 / -1' }} onClick={() => void shareFullRecipe()}>
               <Icon name="share" size={18} /> Поделиться рецептом
             </button>
             {canWrite && recipe.visibility === 'private' && (
