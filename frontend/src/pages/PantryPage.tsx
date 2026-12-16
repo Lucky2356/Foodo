@@ -9,7 +9,7 @@ import { ProductPicker } from '../ui/ProductPicker';
 import { addDaysIso, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { num, plural, quantity } from '../lib/format';
 import { PANTRY_DATE_PRESETS } from '../lib/menuAnalytics';
-import { formatPantryText, normalizeSearch, quickAdjustPantryQty } from '../lib/shopping';
+import { formatPantryText, normalizeSearch, quickAdjustPantryQty, sortPantryByExpiry } from '../lib/shopping';
 
 const LOCATIONS = ['Холодильник', 'Морозилка', 'Кладовая', 'Куплено'];
 
@@ -20,6 +20,7 @@ export default function PantryPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'expiring'>('all');
   const [locFilter, setLocFilter] = useState<string | null>(null);
+  const [sortByExpiry, setSortByExpiry] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cleaningExpired, setCleaningExpired] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
@@ -86,6 +87,8 @@ export default function PantryPage() {
 
   const expiredItems = useMemo(() => items.filter((p) => p.expires !== null && p.expires < today), [items, today]);
   const expiringOrExpired = useMemo(() => items.filter((p) => p.expires !== null && p.expires <= soonDeadline), [items, soonDeadline]);
+  const hasExpiryDates = useMemo(() => items.some((p) => p.expires !== null), [items]);
+  const activeSortByExpiry = sortByExpiry && hasExpiryDates;
   const knownLocations = useMemo(() => {
     const out = [...LOCATIONS];
     for (const p of items) {
@@ -124,6 +127,9 @@ export default function PantryPage() {
   }, [items, filter, activeLocFilter, soonDeadline, q, catalog.products]);
 
   const groups = useMemo(() => {
+    if (activeSortByExpiry) {
+      return shown.length > 0 ? [['По сроку годности', sortPantryByExpiry(shown, catalog)] as const] : [];
+    }
     const map = new Map<string, PantryRecord[]>();
     for (const p of shown) {
       const key = p.location || 'Без места';
@@ -135,7 +141,7 @@ export default function PantryPage() {
       return idx >= 0 ? idx : LOCATIONS.length;
     };
     return [...map.entries()].sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b, 'ru'));
-  }, [shown]);
+  }, [shown, activeSortByExpiry, catalog]);
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
@@ -145,7 +151,11 @@ export default function PantryPage() {
       <PageHead
         eyebrow="Остатки"
         title="Что есть дома"
-        subtitle="Учитываются в списке покупок по датам готовки, если срок годности не истёк."
+        subtitle={
+          items.length > 0
+            ? `Позиций: ${items.length}${expiringOrExpired.length > 0 ? ` · требуют внимания: ${expiringOrExpired.length}` : ''}. Учитываются в списке покупок по датам готовки.`
+            : 'Учитываются в списке покупок по датам готовки, если срок годности не истёк.'
+        }
         actions={
           items.length > 0 || canWrite ? (
             <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
@@ -217,6 +227,11 @@ export default function PantryPage() {
             <button type="button" className="chip" aria-pressed={filter === 'expiring'} onClick={() => setFilter('expiring')}>
               Истекает и просрочено ({expiringOrExpired.length})
             </button>
+            {hasExpiryDates && (
+              <button type="button" className="chip" aria-pressed={activeSortByExpiry} onClick={() => setSortByExpiry((v) => !v)}>
+                Сначала по сроку
+              </button>
+            )}
           </div>
           {locationCounts.length > 1 && (
             <div className="chips" role="group" aria-label="Место хранения">
@@ -258,6 +273,7 @@ export default function PantryPage() {
               setQuery('');
               setFilter('all');
               setLocFilter(null);
+              setSortByExpiry(false);
             }}
           >
             Показать все остатки
@@ -280,6 +296,7 @@ export default function PantryPage() {
                     <div style={{ fontWeight: 650 }}>{name}</div>
                     <div className="small muted">
                       {quantity(p.qty, p.unit)}
+                      {activeSortByExpiry && p.location ? ` · ${p.location}` : ''}
                       {p.expires && ` · до ${dayMonth(p.expires)}`}
                       {expired && <span className="badge orange" style={{ marginLeft: 6 }}>просрочено</span>}
                       {soon && <span className="badge yellow" style={{ marginLeft: 6 }}>скоро истекает</span>}
