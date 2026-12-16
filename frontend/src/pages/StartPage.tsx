@@ -684,6 +684,7 @@ export default function StartPage() {
             chainId={answers.store_chain_id}
             onCity={(c) => updateAnswers((a) => ({ ...a, city: { id: c.id, name: c.name, region: c.region, timezone: c.timezone }, store_chain_id: a.city?.id === c.id ? a.store_chain_id : null }))}
             onChain={(ch) => set('store_chain_id', ch?.id ?? null)}
+            onClear={() => updateAnswers((a) => ({ ...a, city: null, store_chain_id: null }))}
           />
         )}
 
