@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { generateMenu } from '../../engine';
 import { catalog, request, settings } from '../../engine/__tests__/helpers';
-import { cookingPlan, extractStepMinutes, formatCountdown, summarizeCookDayIngredients } from '../cooking';
+import {
+  cookingPlan,
+  extractStepMinutes,
+  formatCookDayIngredientsText,
+  formatCookDayPlanText,
+  formatCountdown,
+  summarizeCookDayIngredients,
+} from '../cooking';
 
 describe('cooking plan', () => {
   const cat = catalog();
@@ -64,6 +71,26 @@ describe('cooking plan', () => {
 
     const allCookedDay = cookingPlan(menu, firstDay.tasks.map((t) => t.batchId))[0]!;
     expect(summarizeCookDayIngredients(allCookedDay, cat, [], firstDay.date)).toEqual([]);
+  });
+
+  it('formats cook day plan and ingredient checklist for clipboard sharing', () => {
+    const { menu } = generateMenu(request({ days: 2 }), cat);
+    const firstBatch = menu.batches[0]!;
+    const day = cookingPlan(menu, [firstBatch.id])[0]!;
+    const planText = formatCookDayPlanText(day, day.date);
+    expect(planText).toContain('Готовка (сегодня');
+    expect(planText).toContain('[готово]');
+    expect(formatCookDayPlanText({ date: day.date, tasks: [], activeMin: null }, day.date)).toBe('');
+
+    const items = summarizeCookDayIngredients(day, cat, [], day.date);
+    expect(formatCookDayIngredientsText('сегодня', [])).toBe('');
+    if (items.length > 0) {
+      const sample = [{ ...items[0]!, atHome: true }, ...items.slice(1)];
+      const ingText = formatCookDayIngredientsText('сегодня', sample);
+      expect(ingText).toContain('Продукты для готовки (сегодня):');
+      expect(ingText).toContain(`${sample[0]!.name} — `);
+      expect(ingText).toContain('(есть дома)');
+    }
   });
 
   it('extracts reasonable cooking durations from Russian step text', () => {
