@@ -5,7 +5,7 @@ import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Banner, Empty, ErrorBox, Loading, PageHead, RecipeCover } from '../ui/kit';
-import { cookingPlan, summarizeCookDayIngredients } from '../lib/cooking';
+import { cookingPlan, formatCookDayIngredientsText, formatCookDayPlanText, summarizeCookDayIngredients } from '../lib/cooking';
 import type { CookDay, CookTask } from '../lib/cooking';
 import { dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { minutes, num, plural, quantity } from '../lib/format';
@@ -23,6 +23,7 @@ export default function CookingPage() {
   const pantry = useLoad(() => gateway.listPantry(), [gateway]);
   const [expandAll, setExpandAll] = useState(false);
   const [onlyRemaining, setOnlyRemaining] = useState(false);
+  const [hideMiseAtHome, setHideMiseAtHome] = useState(false);
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const plan = useMemo(() => (record ? cookingPlan(record.menu, record.cooked_batches) : []), [record]);
 
@@ -38,6 +39,10 @@ export default function CookingPage() {
   const miseEnPlace = useMemo(
     () => (nextUncookedDay ? summarizeCookDayIngredients(nextUncookedDay, snap, pantry.data ?? [], today) : []),
     [nextUncookedDay, snap, pantry.data, today],
+  );
+  const visibleMise = useMemo(
+    () => (hideMiseAtHome ? miseEnPlace.filter((i) => !i.atHome) : miseEnPlace),
+    [miseEnPlace, hideMiseAtHome],
   );
 
   if (loading) return <Loading />;
@@ -87,6 +92,24 @@ export default function CookingPage() {
                 Только неготовые
               </button>
             )}
+            {nextUncookedDay && (
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={async () => {
+                  const text = formatCookDayPlanText(nextUncookedDay, today);
+                  if (!text) return;
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    toast('План готовки скопирован', { tone: 'success' });
+                  } catch {
+                    toast('Не удалось скопировать план', { tone: 'error' });
+                  }
+                }}
+              >
+                <Icon name="copy" size={16} /> План на день
+              </button>
+            )}
             {visibleOpen.length > 2 && (
               <button type="button" className="btn ghost small" aria-expanded={expandAll} onClick={() => setExpandAll((v) => !v)}>
                 {expandAll ? 'Свернуть дальние дни' : 'Развернуть все дни'}
@@ -115,22 +138,54 @@ export default function CookingPage() {
               <Icon name="down" size={16} />
             </span>
           </summary>
-          <ul className="mise-list" style={{ marginTop: 12 }}>
-            {miseEnPlace.map((item) => (
-              <li key={`${item.productId}:${item.unit}`} className="mise-row row between wrap">
-                <div className="stack" style={{ ['--gap' as string]: '2px', minWidth: 0 }}>
-                  <span style={{ fontWeight: 600 }}>
-                    {item.name}
-                    {item.atHome && <span className="badge green" style={{ marginLeft: 6 }}>есть дома</span>}
+          <div className="row between wrap" style={{ marginTop: 10, ['--gap' as string]: '8px' }}>
+            {miseEnPlace.some((i) => i.atHome) ? (
+              <button type="button" className="chip small" aria-pressed={hideMiseAtHome} onClick={() => setHideMiseAtHome((v) => !v)}>
+                Нет дома ({miseEnPlace.filter((i) => !i.atHome).length})
+              </button>
+            ) : (
+              <span className="muted tiny">Позиции на все блюда дня</span>
+            )}
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={visibleMise.length === 0}
+              onClick={async () => {
+                const text = formatCookDayIngredientsText(humanDate(nextUncookedDay.date, today).toLowerCase(), visibleMise);
+                if (!text) return;
+                try {
+                  await navigator.clipboard.writeText(text);
+                  toast('Список продуктов скопирован', { tone: 'success' });
+                } catch {
+                  toast('Не удалось скопировать список', { tone: 'error' });
+                }
+              }}
+            >
+              <Icon name="copy" size={15} /> Скопировать продукты
+            </button>
+          </div>
+          {visibleMise.length === 0 ? (
+            <p className="muted small" style={{ marginTop: 10, marginBottom: 0 }}>
+              Все нужные продукты на этот день уже есть дома.
+            </p>
+          ) : (
+            <ul className="mise-list" style={{ marginTop: 10 }}>
+              {visibleMise.map((item) => (
+                <li key={`${item.productId}:${item.unit}`} className="mise-row row between wrap">
+                  <div className="stack" style={{ ['--gap' as string]: '2px', minWidth: 0 }}>
+                    <span style={{ fontWeight: 600 }}>
+                      {item.name}
+                      {item.atHome && <span className="badge green" style={{ marginLeft: 6 }}>есть дома</span>}
+                    </span>
+                    <span className="muted tiny">{item.recipes.join(', ')}</span>
+                  </div>
+                  <span className="num small" style={{ fontWeight: 650 }}>
+                    {quantity(item.qty, item.unit)}
                   </span>
-                  <span className="muted tiny">{item.recipes.join(', ')}</span>
-                </div>
-                <span className="num small" style={{ fontWeight: 650 }}>
-                  {quantity(item.qty, item.unit)}
-                </span>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          )}
         </details>
       )}
       {visibleOpen.length === 0 && (
@@ -166,9 +221,11 @@ function CookDaySection({ day, today, canWrite, onCook, folded = false }: { day:
   const total = day.tasks.length;
   const cookedCount = day.tasks.filter((t) => t.cooked).length;
   const left = total - cookedCount;
+  const leftPortions = day.tasks.filter((t) => !t.cooked).reduce((s, t) => s + t.portions, 0);
   const counts = (
     <span className="muted small">
       {left === 0 ? 'всё приготовлено' : `${left} ${plural(left, 'блюдо', 'блюда', 'блюд')}`}
+      {left > 0 && leftPortions > 0 ? ` · ${portionsLabel(leftPortions)}` : ''}
       {left > 0 && day.activeMin !== null ? ` · активно ≈ ${minutes(day.activeMin)}` : ''}
     </span>
   );
