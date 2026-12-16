@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { seedArticles } from '../data/seed';
 import { APP_NAME, APP_VERSION, AUTHOR_NAME, AUTHOR_URL, CONTACT_EMAIL, NATIVE_BUILD, OPERATOR, SOURCE_URL, STATIC_BUILD } from '../lib/config';
+import { num } from '../lib/format';
 import { useApp } from '../state/app';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
@@ -26,9 +28,11 @@ function Point({ icon, title, children }: { icon: IconName; title: string; child
 }
 
 export default function AboutPage() {
-  const { catalogSource, toast, reportError } = useApp();
+  const { catalog, catalogSource, toast, reportError } = useApp();
   const edition = NATIVE_BUILD ? 'Приложение для Android' : STATIC_BUILD ? 'Гостевая версия сайта' : 'Полная версия';
   const catalogLabel = catalogSource === 'bundled' ? 'встроенный' : 'с сервера';
+  const publicRecipes = Object.values(catalog.recipes).filter((r) => r.visibility !== 'private').length;
+  const productCount = Object.keys(catalog.products).length;
   const jumpTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -58,6 +62,9 @@ export default function AboutPage() {
               <Icon name="copy" size={14} /> Скопировать версию
             </button>
           </div>
+          <p className="muted tiny" style={{ margin: 0 }}>
+            В базе сейчас: {num(publicRecipes)} рецептов · {num(productCount)} продуктов · {seedArticles.length} статей
+          </p>
           <nav className="chips" aria-label="Быстрый переход к разделам">
             <button type="button" className="chip small" onClick={() => jumpTo('privacy')}>
               Обработка данных

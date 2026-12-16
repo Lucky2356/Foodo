@@ -187,6 +187,7 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   const head = SECTION_TITLES[section];
   const autosaves = section === 'menu' || section === 'kitchen' || section === 'food' || section === 'shopping';
   const macroTolErr = macroToleranceError(macroTol);
+  const lookCustomized = theme !== 'system' || textScale !== 'normal' || reducedMotion;
 
   const toggleSlotMember = (slot: string, memberId: string) => {
     const allIds = household.members.map((m) => m.id);
@@ -583,6 +584,25 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
               label="Уменьшить анимацию"
               hint="Отключает плавные переходы и появление карточек"
             />
+            {lookCustomized && (
+              <div>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => {
+                    setTheme('system');
+                    applyTheme('system');
+                    setTextScale('normal');
+                    applyTextScale('normal');
+                    setReducedMotion(false);
+                    applyReducedMotion(false);
+                    toast('Настройки оформления сброшены');
+                  }}
+                >
+                  Сбросить оформление
+                </button>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -693,6 +713,7 @@ function BudgetSection({
   registerDraftBudget: (fn: (() => number | null | undefined) | null) => void;
   isParentUnmounted: () => boolean;
 }) {
+  const { household } = useApp();
   const [value, setValue] = useState<number | null>(plan.budget.limit_kop !== null ? plan.budget.limit_kop / 100 : null);
   const error = budgetError(value);
   const valueRef = useRef(value);
@@ -729,6 +750,13 @@ function BudgetSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const memberCount = household?.members.length ?? 0;
+  const daysCount = household?.settings.days ?? 0;
+  const perPersonPerDay =
+    value !== null && value > 0 && !error && memberCount > 0 && daysCount > 0
+      ? Math.round(value / (memberCount * daysCount))
+      : null;
+
   return (
     <section className="card stack" id="budget">
       <h2 className="h3">Бюджет</h2>
@@ -758,6 +786,11 @@ function BudgetSection({
           </Chip>
         ))}
       </div>
+      {perPersonPerDay !== null && (
+        <p className="muted tiny" style={{ margin: 0 }}>
+          Ориентир: ≈ {num(perPersonPerDay)} ₽ на человека в день (на {daysCount} {plural(daysCount, 'день', 'дня', 'дней')}).
+        </p>
+      )}
       <p className="muted small">Если известны не все цены, напишем «Бюджет не подтверждён», а не «укладывается».</p>
     </section>
   );
@@ -785,7 +818,10 @@ function PricesSection({ canWrite }: { canWrite: boolean }) {
   return (
     <section className="card stack" id="prices">
       <div className="row between wrap">
-        <h2 className="h3">Свои цены</h2>
+        <div className="row" style={{ ['--gap' as string]: '8px', alignItems: 'center' }}>
+          <h2 className="h3">Свои цены</h2>
+          {own.length > 0 && <span className="badge">{own.length}</span>}
+        </div>
         {canWrite && (
           <div className="row wrap">
             <button className="btn small ghost" onClick={() => setImportOpen(true)}>

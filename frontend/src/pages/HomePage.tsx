@@ -204,27 +204,39 @@ function HabitsQuick({ member, canWrite }: { member: Member; canWrite: boolean }
       {mine.length === 0 ? (
         <p className="muted small">Пока нет привычек для участника «{member.name}». Добавьте свои или выберите из готовых идей.</p>
       ) : (
-        <div className="grid home-habits-grid">
-          {mine.slice(0, 4).map((h) => {
-            const done = h.marks.includes(today);
-            const streak = habitStreak(h.marks, today);
-            return (
-              <label key={h.id} className={`home-habit-item${done ? ' is-done' : ''}`}>
-                <input
-                  type="checkbox"
-                  className="check"
-                  checked={done}
-                  disabled={!canWrite}
-                  onChange={() => void toggleHabit(h)}
-                />
-                <span className="grow small" style={{ fontWeight: 600 }}>
-                  {h.name}
-                </span>
-                {streak > 0 && <span className="badge green">{streak} дн.</span>}
-              </label>
-            );
-          })}
-        </div>
+        <>
+          <div className="grid home-habits-grid">
+            {mine.slice(0, 4).map((h) => {
+              const done = h.marks.includes(today);
+              const streak = habitStreak(h.marks, today);
+              return (
+                <label key={h.id} className={`home-habit-item${done ? ' is-done' : ''}`}>
+                  <input
+                    type="checkbox"
+                    className="check"
+                    checked={done}
+                    disabled={!canWrite}
+                    onChange={() => void toggleHabit(h)}
+                  />
+                  <span className="grow small" style={{ fontWeight: 600 }}>
+                    {h.name}
+                  </span>
+                  {streak > 0 && <span className="badge green">{streak} дн.</span>}
+                </label>
+              );
+            })}
+          </div>
+          {doneToday === mine.length && (
+            <p className="muted tiny" style={{ margin: 0 }}>
+              Все привычки на сегодня выполнены ✓
+            </p>
+          )}
+          {mine.length > 4 && (
+            <p className="muted tiny" style={{ margin: 0 }}>
+              Показаны 4 из {mine.length} — остальные на экране «Вода и привычки».
+            </p>
+          )}
+        </>
       )}
     </div>
   );
@@ -320,6 +332,9 @@ function Dashboard() {
                 <div className="muted small">{activeMember.name}</div>
                 <div style={{ fontSize: 26, fontWeight: 750 }}>{kcal(day.totals.kcal.value)}</div>
                 {day.energy_target && <div className="muted tiny">цель {num(day.energy_target)} ккал</div>}
+                <div className="muted tiny">
+                  Б {num(day.totals.protein.value)} · Ж {num(day.totals.fat.value)} · У {num(day.totals.carbs.value)} г
+                </div>
               </div>
             )}
           </div>
@@ -392,7 +407,7 @@ function Dashboard() {
                 ? 'Список по отделам с учётом остатков дома'
                 : shopRemaining === 0
                   ? 'Всё отмечено и куплено'
-                  : `Осталось купить: ${shopRemaining}${shopCost !== null ? ` · ≈ ${rub(shopCost)}` : ''}`}
+                  : `Осталось купить: ${shopRemaining}${shopCost !== null ? ` · ≈ ${rub(shopCost)}` : ''}${shopView?.budget.status === 'exceeded' ? ' · бюджет превышен' : ''}`}
             </p>
           </div>
         </Link>

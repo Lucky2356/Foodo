@@ -882,6 +882,63 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByText('Копия ещё не сохранялась')).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('wave 6: home macros, recipe full share, editor active presets/BJU, history status/cart shortcut, settings look reset/budget per-day & about catalog counts work at 360 px', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // 1. Home daily macro grams on hero
+    await page.goto('./#/');
+    await expect(page.locator('.hero').getByText(/^Б \d+ · Ж \d+ · У \d+ г$/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 2. Recipe full share to clipboard
+    await page.goto('./#/recipes/borshch-s-govyadinoy');
+    await page.getByRole('button', { name: 'Поделиться рецептом' }).click();
+    await expect(page.getByText('Рецепт скопирован в буфер обмена')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 3. RecipeEditor ingredient count, BJU share, active time preset & readiness hint
+    await page.goto('./#/recipes/new');
+    const picker = page.getByRole('combobox', { name: 'Добавить ингредиент' });
+    await picker.click();
+    await picker.fill('Картофель');
+    await page.getByRole('option', { name: /Картофель/ }).first().click();
+    await page.locator('input[aria-label^="Количество:"]').first().fill('400');
+    await expect(page.getByRole('heading', { name: 'Ингредиенты (1)' })).toBeVisible();
+    await expect(page.getByText(/^Баланс ккал Б\/Ж\/У: \d+% \/ \d+% \/ \d+%$/)).toBeVisible();
+    const activeChip = page.getByRole('group', { name: 'Быстрый выбор активного времени' }).getByRole('button', { name: 'активно 10 мин' });
+    await activeChip.click();
+    await expect(activeChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(/^Для сохранения:/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 4. MenuHistory ongoing status badge & 1-tap shopping shortcut
+    await page.goto('./#/menu/history');
+    await expect(page.getByText('Идёт сейчас', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^Открыть покупки:/ }).first().click();
+    await expect(page).toHaveURL(/#\/shopping$/);
+    await noHorizontalScroll(page);
+
+    // 5. Settings look reset & budget per-person/day estimate
+    await page.goto('./#/settings/look');
+    await page.getByRole('button', { name: /^Тёмная/ }).click();
+    const resetLook = page.getByRole('button', { name: 'Сбросить оформление' });
+    await expect(resetLook).toBeVisible();
+    await resetLook.click();
+    await expect(resetLook).toHaveCount(0);
+
+    await page.goto('./#/settings/shopping');
+    await page.getByRole('group', { name: 'Быстрый выбор бюджета' }).getByRole('button', { name: /^7[\s\u00a0]000 ₽$/ }).click();
+    await expect(page.getByText(/^Ориентир: ≈ \d+.*₽ на человека в день/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 6. About live catalog totals
+    await page.goto('./#/about');
+    await expect(page.getByText(/В базе сейчас: [\d\s\u00a0]+ рецептов · [\d\s\u00a0]+ продуктов · [\d\s\u00a0]+ статей/)).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {

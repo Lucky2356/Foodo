@@ -7,12 +7,13 @@ import { useFullCatalog } from '../state/catalog';
 import { Icon } from '../ui/icons';
 import { Banner, Chip, Empty, Field, Loading, NumberInput, PageHead, Segmented, Stepper, Switch } from '../ui/kit';
 import { ProductPicker } from '../ui/ProductPicker';
-import { num } from '../lib/format';
+import { macroEnergyShare, num } from '../lib/format';
 import { CATEGORY_NAMES, SLOT_NAMES } from '../lib/recipes';
 import { customRecipeErrors } from '../lib/recipeValidation';
 
 const EQUIPMENT = ['stove', 'oven', 'microwave', 'multicooker', 'blender', 'airfryer'];
 const TIME_PRESETS = [15, 30, 45, 60] as const;
+const ACTIVE_TIME_PRESETS = [5, 10, 15, 20, 30] as const;
 
 const SPICE_OPTIONS: { value: '0' | '1' | '2'; label: string }[] = [
   { value: '0', label: 'Не острое' },
@@ -108,6 +109,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
   const errors = customRecipeErrors(recipe, catalog);
   const hasIngredientQty = ingredients.some((i) => i.qty !== null && Number.isFinite(i.qty) && i.qty > 0);
   const preview = hasIngredientQty && servings > 0 ? recipeNutrition(catalog, recipe, 1).perServing : null;
+  const previewMacroShare = preview ? macroEnergyShare(preview.protein.value, preview.fat.value, preview.carbs.value) : null;
   const totalIngredientsMassG = ingredients.reduce((sum, ing) => {
     if (ing.qty === null || !Number.isFinite(ing.qty) || ing.qty <= 0) return sum;
     const p = catalog.products[ing.product];
@@ -236,7 +238,7 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
         </div>
       </section>
       <section className="card stack">
-        <h2>Ингредиенты</h2>
+        <h2>Ингредиенты{ingredients.length > 0 ? ` (${ingredients.length})` : ''}</h2>
         {ingredients.map((ing, i) => {
           const product = catalog.products[ing.product];
           const units = product ? [...new Set<RecipeUnit>(['g', ...availableDisplayUnits(product)])] : (['g'] as RecipeUnit[]);
@@ -286,6 +288,11 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
                 <small>углев., г</small>
               </div>
             </div>
+            {previewMacroShare && (
+              <p className="muted tiny" style={{ margin: 0 }}>
+                Баланс ккал Б/Ж/У: {previewMacroShare.proteinPct}% / {previewMacroShare.fatPct}% / {previewMacroShare.carbsPct}%
+              </p>
+            )}
             {!preview.kcal.complete && <span className="muted tiny">Укажите граммовки всем продуктам для точного расчёта.</span>}
           </div>
         )}
@@ -326,6 +333,19 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
                 }}
               >
                 {mins} мин
+              </button>
+            ))}
+          </div>
+          <div className="chips" role="group" aria-label="Быстрый выбор активного времени">
+            {ACTIVE_TIME_PRESETS.filter((mins) => totalMin === null || mins <= totalMin).map((mins) => (
+              <button
+                type="button"
+                key={mins}
+                className="chip small"
+                aria-pressed={activeMin === mins}
+                onClick={() => setActiveMin(mins)}
+              >
+                активно {mins} мин
               </button>
             ))}
           </div>
@@ -385,14 +405,21 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
           {errors.join(' ')}
         </Banner>
       )}
-      <div className="row wrap" style={{ ['--gap' as string]: '10px' }}>
-        <button type="button" className="btn primary big grow" disabled={busy} onClick={() => void save(false)}>
-          {initial ? 'Сохранить изменения' : 'Сохранить рецепт'}
-        </button>
-        {initial && (
-          <button type="button" className="btn ghost big" disabled={busy} onClick={() => void save(true)}>
-            <Icon name="copy" size={18} /> Сохранить как копию
+      <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+        <div className="row wrap" style={{ ['--gap' as string]: '10px' }}>
+          <button type="button" className="btn primary big grow" disabled={busy} onClick={() => void save(false)}>
+            {initial ? 'Сохранить изменения' : 'Сохранить рецепт'}
           </button>
+          {initial && (
+            <button type="button" className="btn ghost big" disabled={busy} onClick={() => void save(true)}>
+              <Icon name="copy" size={18} /> Сохранить как копию
+            </button>
+          )}
+        </div>
+        {!attempted && errors.length > 0 && (
+          <p className="muted tiny" style={{ margin: 0 }}>
+            Для сохранения: {errors.join(' ')}
+          </p>
         )}
       </div>
     </div>
