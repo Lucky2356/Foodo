@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bmiLabel, readingMinutes, unitPriceLabel } from '../format';
+import { bmiLabel, macroEnergyShare, readingMinutes, unitPriceLabel } from '../format';
 
 describe('unitPriceLabel', () => {
   it('computes equivalent price per 1 kg, 1 l, or 1 pc', () => {
@@ -35,5 +35,15 @@ describe('readingMinutes', () => {
   it('estimates at least 1 minute for short copy and scales by word count', () => {
     expect(readingMinutes('Короткая заметка')).toBe(1);
     expect(readingMinutes(Array.from({ length: 360 }, () => 'слово').join(' '))).toBe(2);
+  });
+});
+
+describe('macroEnergyShare', () => {
+  it('returns caloric percentage shares summing to 100 and null on empty macros', () => {
+    expect(macroEnergyShare(0, 0, 0)).toBeNull();
+    const share = macroEnergyShare(50, 20, 100);
+    // P: 200 kcal (26%), F: 180 kcal (23%), C: 400 kcal (remainder 51%) -> 100%
+    expect(share).toEqual({ proteinPct: 26, fatPct: 23, carbsPct: 51 });
+    expect(share!.proteinPct + share!.fatPct + share!.carbsPct).toBe(100);
   });
 });

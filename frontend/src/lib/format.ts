@@ -98,6 +98,23 @@ export function readingMinutes(text: string): number {
   return Math.max(1, Math.round(words / 180));
 }
 
+/** Computes caloric percentage split between protein (4 kcal/g), fat (9 kcal/g), and carbs (4 kcal/g). */
+export function macroEnergyShare(
+  proteinG: number,
+  fatG: number,
+  carbsG: number,
+): { proteinPct: number; fatPct: number; carbsPct: number } | null {
+  const p = Math.max(0, proteinG) * 4;
+  const f = Math.max(0, fatG) * 9;
+  const c = Math.max(0, carbsG) * 4;
+  const total = p + f + c;
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const proteinPct = Math.round((p / total) * 100);
+  const fatPct = Math.round((f / total) * 100);
+  const carbsPct = Math.max(0, 100 - proteinPct - fatPct);
+  return { proteinPct, fatPct, carbsPct };
+}
+
 /** «Сегодня» → «сегодня» for use after a comma. */
 export function lowerFirst(text: string): string {
   return text ? text[0]!.toLowerCase() + text.slice(1) : text;

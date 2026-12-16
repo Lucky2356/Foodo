@@ -1,6 +1,6 @@
 import type { BaseUnit, Catalog } from '../engine';
 import { cleanQty } from '../engine';
-import { quantity } from './format';
+import { buyAmount, num, quantity } from './format';
 
 const HOUSEHOLD_KEYWORDS = [
   'салфетк',
@@ -179,4 +179,35 @@ export function formatPantryText(
     blocks.push(hasMultipleGroups ? `${group}:\n${lines.join('\n')}` : lines.join('\n'));
   }
   return `Запасы дома:\n${blocks.join('\n\n')}`;
+}
+
+/** Formats only remaining (unbought and not at home) shopping lines grouped by department. */
+export function formatRemainingShoppingText(
+  lines: readonly { name: string; department: string; to_buy: number; unit: string; purchased: boolean; at_home: boolean }[],
+  manualLines: readonly { name: string; department: string; qty: number | null; unit: string | null; purchased: boolean; at_home: boolean }[],
+  departments: readonly string[],
+): string {
+  const byDept = new Map<string, string[]>();
+  const addLine = (dept: string, text: string) => {
+    const key = dept || FALLBACK_DEPARTMENT;
+    const arr = byDept.get(key) ?? [];
+    arr.push(text);
+    byDept.set(key, arr);
+  };
+  for (const l of lines) {
+    if (l.purchased || l.at_home || l.to_buy <= 0) continue;
+    addLine(l.department, `• ${l.name} — ${quantity(buyAmount(l.to_buy, l.unit), l.unit)}`);
+  }
+  for (const m of manualLines) {
+    if (m.purchased || m.at_home) continue;
+    const suffix = m.qty !== null && m.unit ? ` — ${num(m.qty, 2)} ${m.unit}` : '';
+    addLine(m.department, `• ${m.name}${suffix}`);
+  }
+  if (byDept.size === 0) return '';
+  const ordered = [
+    ...departments.filter((d) => byDept.has(d)),
+    ...[...byDept.keys()].filter((d) => !departments.includes(d)),
+  ];
+  const blocks = ordered.map((d) => `${d}:\n${byDept.get(d)!.join('\n')}`);
+  return `Осталось купить:\n\n${blocks.join('\n\n')}`;
 }

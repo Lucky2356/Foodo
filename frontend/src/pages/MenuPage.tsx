@@ -8,8 +8,8 @@ import { useApp } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Banner, Empty, ErrorBox, Loading, PageHead, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
-import { addDaysIso, dateRange, dayMonth, deviceTimeZone, humanDate, localDate, weekdayLong, weekdayShort } from '../lib/dates';
-import { kcal, lowerFirst, minutes, num, plural, portionLabel } from '../lib/format';
+import { addDaysIso, dateRange, dayMonth, deviceTimeZone, humanDate, localDate, nextMonday, weekdayLong, weekdayShort } from '../lib/dates';
+import { kcal, lowerFirst, macroEnergyShare, minutes, num, plural, portionLabel } from '../lib/format';
 import { formatMenuShareText, summarizePeriodReport } from '../lib/menuAnalytics';
 import { matchesSearch, searchTokens, SLOT_NAMES, summarize } from '../lib/recipes';
 import { useFullCatalog } from '../state/catalog';
@@ -562,6 +562,7 @@ function DayNutrition({ report, members, who, date, macroTolerancePct }: { repor
               ].filter(Boolean) as { label: string; actual: number; target: number; unit: string }[])
             : [];
           const incomplete = !d.totals.kcal.complete || !d.totals.protein.complete;
+          const share = macroEnergyShare(d.totals.protein.value, d.totals.fat.value, d.totals.carbs.value);
           return (
             <div key={r.member_id} className="stack" style={{ ['--gap' as string]: '8px' }}>
               {members.length > 1 && <strong>{r.name}</strong>}
@@ -583,6 +584,11 @@ function DayNutrition({ report, members, who, date, macroTolerancePct }: { repor
                   <small>углев., г</small>
                 </div>
               </div>
+              {share && (
+                <p className="muted tiny" style={{ margin: 0 }}>
+                  Баланс ккал Б/Ж/У: {share.proteinPct}% / {share.fatPct}% / {share.carbsPct}%
+                </p>
+              )}
               {(d.energy_target || macroBars.length > 0) && (
                 <div className="macro-meters">
                   {d.energy_target && (
@@ -665,66 +671,74 @@ function PeriodNutrition({ report, members, who, onDay }: { report: MemberReport
       </button>
       {open && (
         <div className="stack fade-in" style={{ marginTop: 14 }}>
-          {summaries.map(({ r, s }) => (
-            <div key={r.member_id} className="stack" style={{ ['--gap' as string]: '10px' }}>
-              {members.length > 1 && <strong>{r.name}</strong>}
-              <div className="kbju">
-                <div>
-                  <b>{num(s.avgKcal)}</b>
-                  <small>ккал / день</small>
+          {summaries.map(({ r, s }) => {
+            const share = macroEnergyShare(s.avgProtein, s.avgFat, s.avgCarbs);
+            return (
+              <div key={r.member_id} className="stack" style={{ ['--gap' as string]: '10px' }}>
+                {members.length > 1 && <strong>{r.name}</strong>}
+                <div className="kbju">
+                  <div>
+                    <b>{num(s.avgKcal)}</b>
+                    <small>ккал / день</small>
+                  </div>
+                  <div>
+                    <b>{num(s.avgProtein)}</b>
+                    <small>белки, г</small>
+                  </div>
+                  <div>
+                    <b>{num(s.avgFat)}</b>
+                    <small>жиры, г</small>
+                  </div>
+                  <div>
+                    <b>{num(s.avgCarbs)}</b>
+                    <small>углев., г</small>
+                  </div>
                 </div>
-                <div>
-                  <b>{num(s.avgProtein)}</b>
-                  <small>белки, г</small>
-                </div>
-                <div>
-                  <b>{num(s.avgFat)}</b>
-                  <small>жиры, г</small>
-                </div>
-                <div>
-                  <b>{num(s.avgCarbs)}</b>
-                  <small>углев., г</small>
-                </div>
-              </div>
-              <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
-                {s.targetDaysTotal > 0 && (
-                  <span className={`badge ${s.targetDaysOk === s.targetDaysTotal ? 'green' : 'yellow'}`}>
-                    В допуске по ккал: {s.targetDaysOk} из {s.targetDaysTotal} дн.
-                  </span>
+                {share && (
+                  <p className="muted tiny" style={{ margin: 0 }}>
+                    Баланс ккал Б/Ж/У: {share.proteinPct}% / {share.fatPct}% / {share.carbsPct}%
+                  </p>
                 )}
-                {s.minDay && s.maxDay && s.daysCount > 1 && (
-                  <span className="muted tiny">
-                    Разброс: {num(s.minDay.kcal)}–{num(s.maxDay.kcal)} ккал
-                  </span>
-                )}
+                <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+                  {s.targetDaysTotal > 0 && (
+                    <span className={`badge ${s.targetDaysOk === s.targetDaysTotal ? 'green' : 'yellow'}`}>
+                      В допуске по ккал: {s.targetDaysOk} из {s.targetDaysTotal} дн.
+                    </span>
+                  )}
+                  {s.minDay && s.maxDay && s.daysCount > 1 && (
+                    <span className="muted tiny">
+                      Разброс: {num(s.minDay.kcal)}–{num(s.maxDay.kcal)} ккал
+                    </span>
+                  )}
+                </div>
+                <div className="period-bars" role="list" aria-label="Калорийность по дням">
+                  {s.days.map((bar) => {
+                    const pct = s.maxBarKcal > 0 ? Math.min(100, Math.round((bar.kcal / s.maxBarKcal) * 100)) : 0;
+                    const tone = bar.status === 'ok' ? 'ok' : bar.status === 'above' || bar.status === 'below' ? 'warn' : 'neutral';
+                    return (
+                      <button
+                        type="button"
+                        key={bar.date}
+                        role="listitem"
+                        className="period-bar-row"
+                        onClick={() => onDay(bar.date)}
+                        title={`Открыть ${dayMonth(bar.date)}`}
+                      >
+                        <span className="period-bar-day tiny muted">
+                          {weekdayShort(bar.date)}, {Number(bar.date.slice(8))}
+                        </span>
+                        <span className="period-bar-track" aria-hidden="true">
+                          <span className="period-bar-fill" data-tone={tone} style={{ width: `${pct}%` }} />
+                        </span>
+                        <span className="period-bar-val num tiny">{kcal(bar.kcal)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {s.incomplete && <p className="muted tiny">Для части продуктов нет данных — средние значения могут быть занижены.</p>}
               </div>
-              <div className="period-bars" role="list" aria-label="Калорийность по дням">
-                {s.days.map((bar) => {
-                  const pct = s.maxBarKcal > 0 ? Math.min(100, Math.round((bar.kcal / s.maxBarKcal) * 100)) : 0;
-                  const tone = bar.status === 'ok' ? 'ok' : bar.status === 'above' || bar.status === 'below' ? 'warn' : 'neutral';
-                  return (
-                    <button
-                      type="button"
-                      key={bar.date}
-                      role="listitem"
-                      className="period-bar-row"
-                      onClick={() => onDay(bar.date)}
-                      title={`Открыть ${dayMonth(bar.date)}`}
-                    >
-                      <span className="period-bar-day tiny muted">
-                        {weekdayShort(bar.date)}, {Number(bar.date.slice(8))}
-                      </span>
-                      <span className="period-bar-track" aria-hidden="true">
-                        <span className="period-bar-fill" data-tone={tone} style={{ width: `${pct}%` }} />
-                      </span>
-                      <span className="period-bar-val num tiny">{kcal(bar.kcal)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {s.incomplete && <p className="muted tiny">Для части продуктов нет данных — средние значения могут быть занижены.</p>}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>
@@ -838,7 +852,7 @@ function WeekView({
                       {SLOT_NAMES[slot]}
                     </div>
                     {refs.map((ref) => (
-                      <button key={ref.item.id} className="week-dish" onClick={() => onOpen(ref, d, slot)}>
+                      <button key={ref.item.id} className={`week-dish${ref.cooked ? ' done' : ''}`} onClick={() => onOpen(ref, d, slot)}>
                         {ref.recipe && (
                           <span className="week-thumb" aria-hidden="true">
                             <RecipeCover recipe={ref.recipe} />
@@ -846,6 +860,7 @@ function WeekView({
                         )}
                         {ref.recipe?.name}
                         {ref.item.pinned && <Icon name="pin" size={13} className="pin-icon" />}
+                        {ref.cooked && <Icon name="check" size={13} className="cook-check" />}
                         {members.length > 1 && Object.keys(ref.item.portions).length < members.length && (
                           <span className="muted tiny"> · {Object.keys(ref.item.portions).map((id) => members.find((m) => m.id === id)?.name).join(', ')}</span>
                         )}
@@ -1103,17 +1118,33 @@ function DishSheet({
             {candidates && candidates.length === 0 && <p className="muted small">Других подходящих блюд нет с учётом запретов, техники и режима повторов.</p>}
             {candidates && candidates.length > 0 && (
               <>
-                <input
-                  className="input"
-                  type="search"
-                  placeholder="Найти замену по названию…"
-                  aria-label="Поиск среди вариантов замены"
-                  value={candQuery}
-                  onChange={(e) => {
-                    setCandQuery(e.target.value);
-                    setShowAllCands(false);
-                  }}
-                />
+                <div className="search">
+                  <Icon name="search" size={18} />
+                  <input
+                    className="input"
+                    type="search"
+                    placeholder="Найти замену по названию…"
+                    aria-label="Поиск среди вариантов замены"
+                    value={candQuery}
+                    onChange={(e) => {
+                      setCandQuery(e.target.value);
+                      setShowAllCands(false);
+                    }}
+                  />
+                  {candQuery && (
+                    <button
+                      type="button"
+                      className="icon-btn small search-clear"
+                      onClick={() => {
+                        setCandQuery('');
+                        setShowAllCands(false);
+                      }}
+                      aria-label="Очистить поиск замены"
+                    >
+                      <Icon name="close" size={16} />
+                    </button>
+                  )}
+                </div>
                 <div className="chips" role="group" aria-label="Сортировка вариантов">
                   <button type="button" className="chip" aria-pressed={candSort === 'rank'} onClick={() => setCandSort('rank')}>
                     По подбору
@@ -1166,6 +1197,7 @@ function NewMenuSheet({ open, onClose, record, onCreated }: { open: boolean; onC
   const { gateway, household, reportError, toast } = useApp();
   const tz = household?.city?.timezone ?? deviceTimeZone();
   const today = localDate(tz);
+  const monday = nextMonday(today) === today ? nextMonday(addDaysIso(today, 1)) : nextMonday(today);
   const [start, setStart] = useState(today);
   const [days, setDays] = useState(household?.settings.days ?? 7);
   const [busy, setBusy] = useState(false);
@@ -1211,6 +1243,14 @@ function NewMenuSheet({ open, onClose, record, onCreated }: { open: boolean; onC
           <span>Начало</span>
           <input className="input" type="date" value={start} onChange={(e) => setStart(e.target.value)} />
         </label>
+        <div className="chips" role="group" aria-label="Быстрый выбор даты начала">
+          <button type="button" className="chip small" aria-pressed={start === today} onClick={() => setStart(today)}>
+            Сегодня
+          </button>
+          <button type="button" className="chip small" aria-pressed={start === monday} onClick={() => setStart(monday)}>
+            С понедельника ({dayMonth(monday)})
+          </button>
+        </div>
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
           <span className="label">На сколько дней</span>
           <div className="chips">
@@ -1285,7 +1325,34 @@ function AddDishSheet({ target, menu, busy, onClose, onAdd }: { target: { date: 
   return (
     <Sheet open onClose={onClose} title={`${SLOT_NAMES[target.slot]}, ${lowerFirst(humanDate(target.date))}`}>
       <div className="stack">
-        <input className="input" type="search" placeholder="Блюдо или продукт" aria-label="Поиск блюда" value={query} onChange={(e) => { setQuery(e.target.value); setShowAll(false); }} data-autofocus />
+        <div className="search">
+          <Icon name="search" size={18} />
+          <input
+            className="input"
+            type="search"
+            placeholder="Блюдо или продукт"
+            aria-label="Поиск блюда"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShowAll(false);
+            }}
+            data-autofocus
+          />
+          {query && (
+            <button
+              type="button"
+              className="icon-btn small search-clear"
+              onClick={() => {
+                setQuery('');
+                setShowAll(false);
+              }}
+              aria-label="Очистить поиск блюда"
+            >
+              <Icon name="close" size={16} />
+            </button>
+          )}
+        </div>
         {fitting.length > 0 && (
           <div className="chips" role="group" aria-label="Быстрый фильтр">
             <button type="button" className="chip" aria-pressed={quickFilter === 'all'} onClick={() => { setQuickFilter('all'); setShowAll(false); }}>

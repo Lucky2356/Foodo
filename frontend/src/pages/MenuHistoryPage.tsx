@@ -18,22 +18,26 @@ export default function MenuHistoryPage() {
   const { data, loading, error, reload, setData } = useLoad(() => gateway.listMenus(), [gateway]);
   const [query, setQuery] = useState('');
   const [onlyFav, setOnlyFav] = useState(false);
+  const [sortBy, setSortBy] = useState<'recent' | 'days'>('recent');
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const renameId = useId();
   const menus = useMemo(() => data ?? [], [data]);
   const q = normalizeSearch(query);
+  const favCount = useMemo(() => menus.filter((m) => m.is_favorite).length, [menus]);
 
-  const visibleMenus = useMemo(
-    () =>
-      menus.filter((m) => {
-        if (onlyFav && !m.is_favorite) return false;
-        if (!q) return true;
-        return normalizeSearch(titleOf(m)).includes(q);
-      }),
-    [menus, onlyFav, q],
-  );
+  const visibleMenus = useMemo(() => {
+    const filtered = menus.filter((m) => {
+      if (onlyFav && !m.is_favorite) return false;
+      if (!q) return true;
+      return normalizeSearch(titleOf(m)).includes(q);
+    });
+    if (sortBy === 'days') {
+      return [...filtered].sort((a, b) => b.days - a.days || b.updated_at.localeCompare(a.updated_at));
+    }
+    return filtered;
+  }, [menus, onlyFav, q, sortBy]);
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
@@ -76,6 +80,7 @@ export default function MenuHistoryPage() {
   const row = (m: MenuSummary) => {
     const label = titleOf(m);
     const range = dateRange(m.start_date, addDaysIso(m.start_date, m.days - 1));
+    const isCurrent = m.id === currentMenuId;
     return (
       <div key={m.id} className="card row">
         <button
@@ -86,10 +91,12 @@ export default function MenuHistoryPage() {
             navigate('/menu');
           }}
         >
-          <strong>{label}</strong>
+          <span className="row wrap" style={{ ['--gap' as string]: '6px', alignItems: 'center' }}>
+            <strong>{label}</strong>
+            {isCurrent && <span className="badge green">Открыто</span>}
+          </span>
           <span className="muted small" style={{ display: 'block' }}>
             {range} · {m.days} {plural(m.days, 'день', 'дня', 'дней')} · изменено {new Date(m.updated_at).toLocaleDateString('ru-RU')}
-            {m.id === currentMenuId ? ' · открыто сейчас' : ''}
           </span>
         </button>
         {canWrite && (
@@ -134,6 +141,7 @@ export default function MenuHistoryPage() {
       <PageHead
         eyebrow="Меню"
         title="История и избранные меню"
+        subtitle={menus.length > 0 ? `Сохранённых меню: ${menus.length}${favCount > 0 ? ` · избранных: ${favCount}` : ''}` : undefined}
         actions={
           canWrite ? (
             <Link className="btn primary small" to="/menu?new=1">
@@ -167,8 +175,13 @@ export default function MenuHistoryPage() {
             )}
           </div>
           <Chip on={onlyFav} onClick={() => setOnlyFav((v) => !v)}>
-            Избранные ({menus.filter((m) => m.is_favorite).length})
+            Избранные ({favCount})
           </Chip>
+          {menus.length > 1 && (
+            <Chip on={sortBy === 'days'} onClick={() => setSortBy((s) => (s === 'recent' ? 'days' : 'recent'))}>
+              Сначала длинные
+            </Chip>
+          )}
         </search>
       )}
       {menus.length === 0 ? (

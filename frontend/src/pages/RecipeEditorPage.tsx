@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { availableDisplayUnits, recipeNutrition, UNIT_NAMES } from '../engine';
+import { availableDisplayUnits, recipeNutrition, toBase, UNIT_NAMES } from '../engine';
 import type { Catalog, Ingredient, Recipe, RecipeUnit } from '../engine';
 import { useApp } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
@@ -12,6 +12,7 @@ import { CATEGORY_NAMES, SLOT_NAMES } from '../lib/recipes';
 import { customRecipeErrors } from '../lib/recipeValidation';
 
 const EQUIPMENT = ['stove', 'oven', 'microwave', 'multicooker', 'blender', 'airfryer'];
+const TIME_PRESETS = [15, 30, 45, 60] as const;
 
 const SPICE_OPTIONS: { value: '0' | '1' | '2'; label: string }[] = [
   { value: '0', label: 'Не острое' },
@@ -107,6 +108,15 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
   const errors = customRecipeErrors(recipe, catalog);
   const hasIngredientQty = ingredients.some((i) => i.qty !== null && Number.isFinite(i.qty) && i.qty > 0);
   const preview = hasIngredientQty && servings > 0 ? recipeNutrition(catalog, recipe, 1).perServing : null;
+  const totalIngredientsMassG = ingredients.reduce((sum, ing) => {
+    if (ing.qty === null || !Number.isFinite(ing.qty) || ing.qty <= 0) return sum;
+    const p = catalog.products[ing.product];
+    if (!p || p.base_unit !== 'g') return sum;
+    const g = toBase(p, ing.qty, ing.unit);
+    return g !== null && g > 0 ? sum + g : sum;
+  }, 0);
+  const roundedMassG = totalIngredientsMassG > 0 ? Math.round(totalIngredientsMassG) : null;
+  const activeExceedsTotal = totalMin !== null && activeMin !== null && activeMin > totalMin;
 
   const moveStep = (index: number, delta: -1 | 1) => {
     const target = index + delta;
@@ -180,14 +190,26 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
             ))}
           </div>
         </div>
-        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
-          <div className="field">
-            <span>Порций</span>
-            <Stepper label="Порции" value={servings} onChange={setServings} min={1} max={20} step={1} />
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+            <div className="field">
+              <span>Порций</span>
+              <Stepper label="Порции" value={servings} onChange={setServings} min={1} max={20} step={1} />
+            </div>
+            <Field label="Выход готового блюда, г" hint="Если не знаете — оставьте пустым">
+              <NumberInput decimal value={yieldG} onChange={setYieldG} style={{ width: 160 }} />
+            </Field>
           </div>
-          <Field label="Выход готового блюда, г" hint="Если не знаете — оставьте пустым">
-            <NumberInput decimal value={yieldG} onChange={setYieldG} style={{ width: 160 }} />
-          </Field>
+          {roundedMassG !== null && (
+            <div className="row wrap" style={{ ['--gap' as string]: '8px', alignItems: 'center' }}>
+              <span className="muted tiny">Масса продуктов ≈ {num(roundedMassG)} г</span>
+              {yieldG !== roundedMassG && (
+                <button type="button" className="chip small" onClick={() => setYieldG(roundedMassG)}>
+                  Подставить {num(roundedMassG)} г
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="field">
           <span>Острота</span>
@@ -282,16 +304,35 @@ function Editor({ initial, catalog }: { initial: Recipe | null; catalog: Catalog
             ))}
           </div>
         </div>
-        <div className="row wrap">
-          <Field label="Всего, мин">
-            <NumberInput style={{ width: 110 }} value={totalMin} onChange={setTotalMin} />
-          </Field>
-          <Field label="Активно, мин">
-            <NumberInput style={{ width: 110 }} value={activeMin} onChange={setActiveMin} />
-          </Field>
+        <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+          <div className="row wrap">
+            <Field label="Всего, мин">
+              <NumberInput style={{ width: 110 }} value={totalMin} onChange={setTotalMin} invalid={activeExceedsTotal} />
+            </Field>
+            <Field label="Активно, мин">
+              <NumberInput style={{ width: 110 }} value={activeMin} onChange={setActiveMin} invalid={activeExceedsTotal} />
+            </Field>
+          </div>
+          <div className="chips" role="group" aria-label="Быстрый выбор общего времени">
+            {TIME_PRESETS.map((mins) => (
+              <button
+                type="button"
+                key={mins}
+                className="chip small"
+                aria-pressed={totalMin === mins}
+                onClick={() => {
+                  setTotalMin(mins);
+                  if (activeMin !== null && activeMin > mins) setActiveMin(mins);
+                }}
+              >
+                {mins} мин
+              </button>
+            ))}
+          </div>
+          {activeExceedsTotal && <p className="field-error" style={{ margin: 0 }}>Активное время не может быть больше общего.</p>}
         </div>
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
-          <span className="label">Шаги приготовления</span>
+          <span className="label">Шаги приготовления ({stepList.length})</span>
           {stepList.map((text, idx) => (
             <div key={idx} className="step-row">
               <span className="badge step-num">{idx + 1}</span>

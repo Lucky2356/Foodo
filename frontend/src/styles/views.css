@@ -641,3 +641,47 @@ progress.macro-bar::-moz-progress-bar {
 .wizard {
   overflow-x: clip;
 }
+
+/* ===== Mega UX Polish: Cook step pills & WeekView done indicator ======== */
+
+.cook-step-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cook-step-pill {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cook-step-pill[aria-current='step'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink, #fff);
+}
+
+.cook-step-pill.passed {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+}
+
+.week-dish.done {
+  opacity: 0.72;
+}
+
+.week-dish .cook-check {
+  color: var(--ok);
+  margin-left: 4px;
+  vertical-align: -2px;
+}

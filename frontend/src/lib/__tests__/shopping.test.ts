@@ -5,6 +5,7 @@ import {
   HOUSEHOLD_DEPARTMENT,
   QUICK_SHOPPING_PRESETS,
   formatPantryText,
+  formatRemainingShoppingText,
   guessDepartment,
   hasManualItemName,
   normalizeSearch,
@@ -76,5 +77,27 @@ describe('shopping helpers', () => {
     expect(text).toContain(`${cat.products[first]!.name} — 1 л (до 10.12)`);
     expect(text).toContain('Кладовая:');
     expect(text).toContain(`${cat.products[second]!.name} — 3 шт.`);
+  });
+
+  it('formats only unbought, not-at-home shopping items in department order', () => {
+    const text = formatRemainingShoppingText(
+      [
+        { name: 'Картофель', department: 'Овощи и фрукты', to_buy: 1500, unit: 'g', purchased: false, at_home: false },
+        { name: 'Молоко', department: 'Молочка', to_buy: 1000, unit: 'ml', purchased: true, at_home: false },
+        { name: 'Лук', department: 'Овощи и фрукты', to_buy: 0, unit: 'g', purchased: false, at_home: false },
+      ],
+      [
+        { name: 'Салфетки', department: 'Хозтовары', qty: 2, unit: 'уп.', purchased: false, at_home: false },
+        { name: 'Соль', department: 'Бакалея', qty: null, unit: null, purchased: false, at_home: true },
+      ],
+      ['Овощи и фрукты', 'Молочка', 'Хозтовары'],
+    );
+    expect(text).toContain('Осталось купить:');
+    expect(text).toContain('Овощи и фрукты:\n• Картофель — 1,5 кг');
+    expect(text).toContain('Хозтовары:\n• Салфетки — 2 уп.');
+    expect(text).not.toContain('Молоко');
+    expect(text).not.toContain('Лук');
+    expect(text).not.toContain('Соль');
+    expect(formatRemainingShoppingText([], [], [])).toBe('');
   });
 });
