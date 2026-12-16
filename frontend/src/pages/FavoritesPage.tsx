@@ -1,21 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { Recipe } from '../engine';
 import { useApp } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Chip, Empty, PageHead } from '../ui/kit';
-import { CATEGORY_NAMES, matchesSearch, searchTokens } from '../lib/recipes';
+import { CATEGORY_NAMES, matchesSearch, searchTokens, summarize } from '../lib/recipes';
 import { AddToMenuSheet, RecipeCard } from './RecipesPage';
+
+type FavSort = 'name' | 'time' | 'kcal';
 
 export default function FavoritesPage() {
   const { favorites, canWrite, household, gateway, reportError, toast } = useApp();
+  const navigate = useNavigate();
   // Own recipes can be favourites too, so look them up in the catalogue that includes them.
   const { catalog, custom } = useFullCatalog();
   const { record, setRecord } = useCurrentMenu();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  const [sort, setSort] = useState<FavSort>('name');
   const [addingRecipe, setAddingRecipe] = useState<Recipe | null>(null);
   const tokens = useMemo(() => searchTokens(query), [query]);
 
@@ -29,14 +33,44 @@ export default function FavoritesPage() {
     [favList, custom],
   );
 
-  const filterRecipe = (r: NonNullable<(typeof favList)[number]>) => {
-    if (category && r.category !== category) return false;
-    if (tokens.length > 0 && !matchesSearch(`${r.name} ${r.description}`, tokens)) return false;
-    return true;
+  const { visibleFavs, visibleCustom } = useMemo(() => {
+    const matches = (r: Recipe) => {
+      if (category && r.category !== category) return false;
+      if (tokens.length > 0 && !matchesSearch(`${r.name} ${r.description}`, tokens)) return false;
+      return true;
+    };
+    const cmp = (a: Recipe, b: Recipe) => {
+      if (sort === 'time') return summarize(catalog, a).totalMin - summarize(catalog, b).totalMin || a.name.localeCompare(b.name, 'ru');
+      if (sort === 'kcal') return summarize(catalog, a).perServing.kcal.value - summarize(catalog, b).perServing.kcal.value;
+      return a.name.localeCompare(b.name, 'ru');
+    };
+    return {
+      visibleFavs: favList.filter(matches).sort(cmp),
+      visibleCustom: custom.filter(matches).sort(cmp),
+    };
+  }, [favList, custom, category, tokens, sort, catalog]);
+
+  const visiblePool = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Recipe[] = [];
+    for (const r of [...visibleFavs, ...visibleCustom]) {
+      if (!seen.has(r.id)) {
+        seen.add(r.id);
+        out.push(r);
+      }
+    }
+    return out;
+  }, [visibleFavs, visibleCustom]);
+
+  const pickRandom = () => {
+    if (visiblePool.length === 0) return;
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    const chosen = visiblePool[(arr[0] as number) % visiblePool.length]!;
+    toast(`Случайный выбор: «${chosen.name}»`);
+    navigate(`/recipes/${chosen.id}`);
   };
 
-  const visibleFavs = favList.filter(filterRecipe);
-  const visibleCustom = custom.filter(filterRecipe);
   const hasAny = favList.length > 0 || custom.length > 0;
   const isFiltered = Boolean(query.trim()) || category !== null;
   const subtitle = hasAny
@@ -50,10 +84,19 @@ export default function FavoritesPage() {
         title="Избранное"
         subtitle={subtitle}
         actions={
-          canWrite ? (
-            <Link className="btn ghost" to="/recipes/new">
-              <Icon name="plus" size={18} /> Свой рецепт
-            </Link>
+          visiblePool.length > 1 || canWrite ? (
+            <>
+              {visiblePool.length > 1 && (
+                <button type="button" className="btn ghost" onClick={pickRandom}>
+                  <Icon name="sparkle" size={18} /> Случайное
+                </button>
+              )}
+              {canWrite && (
+                <Link className="btn ghost" to="/recipes/new">
+                  <Icon name="plus" size={18} /> Свой рецепт
+                </Link>
+              )}
+            </>
           ) : undefined
         }
       />
@@ -89,6 +132,22 @@ export default function FavoritesPage() {
                   {CATEGORY_NAMES[cat] ?? cat}
                 </Chip>
               ))}
+            </div>
+          )}
+          {visibleFavs.length + visibleCustom.length > 1 && (
+            <div className="row between wrap" style={{ ['--gap' as string]: '10px' }}>
+              <span className="muted small">Найдено: {visibleFavs.length + visibleCustom.length}</span>
+              <select
+                className="input"
+                aria-label="Сортировка избранного"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as FavSort)}
+                style={{ width: 'auto', minHeight: 36, padding: '6px 10px', fontSize: 14 }}
+              >
+                <option value="name">По названию</option>
+                <option value="time">Быстрые сначала</option>
+                <option value="kcal">Лёгкие сначала</option>
+              </select>
             </div>
           )}
         </div>
