@@ -12,6 +12,7 @@ import {
   pantryStepAmount,
   quickAdjustPantryQty,
   shoppingDepartments,
+  sortPantryByExpiry,
 } from '../shopping';
 
 describe('shopping helpers', () => {
@@ -57,6 +58,20 @@ describe('shopping helpers', () => {
     expect(quickAdjustPantryQty(1, 'pcs', -1)).toBe(0);
     expect(quickAdjustPantryQty(500, 'g', -1)).toBe(400);
     expect(quickAdjustPantryQty(10, 'g', -1)).toBe(0);
+  });
+
+  it('sorts pantry items by earliest expiry date first, placing undated items at the end', () => {
+    const ids = Object.keys(cat.products).slice(0, 3);
+    const [a, b, c] = [ids[0]!, ids[1]!, ids[2]!];
+    const sorted = sortPantryByExpiry(
+      [
+        { id: '1', product_id: a, expires: null },
+        { id: '2', product_id: b, expires: '2026-12-20' },
+        { id: '3', product_id: c, expires: '2026-12-10' },
+      ],
+      cat,
+    );
+    expect(sorted.map((x) => x.id)).toEqual(['3', '2', '1']);
   });
 
   it('formats pantry items grouped by location with expiry dates', () => {
