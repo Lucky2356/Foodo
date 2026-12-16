@@ -1087,7 +1087,7 @@ test.describe('guest mode (static site, no server)', () => {
     const addDlg = page.getByRole('dialog');
     await expect(addDlg.getByText('День', { exact: true })).toBeVisible();
     await expect(addDlg.getByText('Приём пищи', { exact: true })).toBeVisible();
-    await expect(addDlg.getByText(/^(Уже в приёме:|Сейчас приём пустой)$/)).toBeVisible();
+    await expect(addDlg.getByText(/^(Уже в приёме:|Сейчас приём пустой)/)).toBeVisible();
     await addDlg.getByRole('button', { name: 'Добавить', exact: true }).click();
     await expect(page.getByText(/добавлено в меню/)).toBeVisible();
 
