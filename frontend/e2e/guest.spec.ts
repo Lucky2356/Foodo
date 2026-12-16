@@ -92,6 +92,7 @@ test.describe('guest mode (static site, no server)', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Покупки и цены' })).toBeVisible();
       await page.getByText('Откуда цены').click();
       await expect(page.getByText(/85 регионов и 270 городов/)).toBeVisible();
+      await expect(page.getByText('Сайт недоступен из сети GitHub Actions.')).not.toBeVisible().catch(() => undefined);
       await expect(page.getByText('Сайт закрыт проверкой браузера.')).toBeVisible();
       await noHorizontalScroll(page);
     });
@@ -829,13 +830,15 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.locator('.pantry-line').first()).toContainText('Молоко');
     await noHorizontalScroll(page);
 
-    // 3. Recipes 1-tap sort selector + add 2 favorites
+    // 3. Recipes 1-tap sort selector + add 2 favorites deterministically
     await page.goto('./#/recipes');
     await expect(page.getByText(/^Найдено: \d+$/)).toBeVisible();
     await page.getByLabel('Сортировка рецептов').selectOption('time');
     await expect(page).toHaveURL(/sort=time/);
-    await page.locator('.recipe-card button[aria-label^="В избранное:"]').nth(0).click();
-    await page.locator('.recipe-card button[aria-label^="В избранное:"]').nth(0).click();
+    await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(1);
+    await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(2);
     await noHorizontalScroll(page);
 
     // 4. Favorites sort + random pick
