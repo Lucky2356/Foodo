@@ -3,7 +3,7 @@ import { catalog } from '../../engine/__tests__/helpers';
 import { generateMenu, menuReport } from '../../engine';
 import type { Member } from '../../engine';
 import type { MenuRecord } from '../../data/types';
-import { PANTRY_DATE_PRESETS, formatMenuShareText, summarizePeriodReport } from '../menuAnalytics';
+import { PANTRY_DATE_PRESETS, formatMenuShareText, isMenuActive, summarizePeriodReport } from '../menuAnalytics';
 
 const SAMPLE_MEMBER: Member = {
   id: 'm1',
@@ -108,5 +108,12 @@ describe('menuAnalytics', () => {
     expect(text).toContain('• Завтрак:');
     expect(text).toContain('• Обед:');
     expect(PANTRY_DATE_PRESETS.map((p) => p.days)).toEqual([3, 7, 14, 30]);
+  });
+
+  it('detects active or future menus versus completely past menus', () => {
+    expect(isMenuActive('2026-04-01', 7, '2026-04-07')).toBe(true);
+    expect(isMenuActive('2026-04-01', 7, '2026-04-08')).toBe(false);
+    expect(isMenuActive('2026-04-10', 3, '2026-04-07')).toBe(true);
+    expect(isMenuActive('2026-04-10', 0, '2026-04-07')).toBe(false);
   });
 });
