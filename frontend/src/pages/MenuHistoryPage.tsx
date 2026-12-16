@@ -4,7 +4,7 @@ import type { MenuSummary } from '../data/types';
 import { useApp, useLoad } from '../state/app';
 import { Icon } from '../ui/icons';
 import { Banner, Chip, Empty, ErrorBox, Loading, PageHead, Sheet } from '../ui/kit';
-import { addDaysIso, dateRange, dayMonth } from '../lib/dates';
+import { addDaysIso, dateRange, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { plural } from '../lib/format';
 import { normalizeSearch } from '../lib/shopping';
 
@@ -13,7 +13,7 @@ function titleOf(m: MenuSummary): string {
 }
 
 export default function MenuHistoryPage() {
-  const { gateway, canWrite, currentMenuId, setCurrentMenuId, reportError, toast } = useApp();
+  const { household, gateway, canWrite, currentMenuId, setCurrentMenuId, reportError, toast } = useApp();
   const navigate = useNavigate();
   const { data, loading, error, reload, setData } = useLoad(() => gateway.listMenus(), [gateway]);
   const [query, setQuery] = useState('');
@@ -23,6 +23,7 @@ export default function MenuHistoryPage() {
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const renameId = useId();
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const menus = useMemo(() => data ?? [], [data]);
   const q = normalizeSearch(query);
   const favCount = useMemo(() => menus.filter((m) => m.is_favorite).length, [menus]);
@@ -79,8 +80,11 @@ export default function MenuHistoryPage() {
 
   const row = (m: MenuSummary) => {
     const label = titleOf(m);
-    const range = dateRange(m.start_date, addDaysIso(m.start_date, m.days - 1));
+    const endDate = addDaysIso(m.start_date, m.days - 1);
+    const range = dateRange(m.start_date, endDate);
     const isCurrent = m.id === currentMenuId;
+    const isOngoing = m.start_date <= today && endDate >= today;
+    const isPast = endDate < today;
     return (
       <div key={m.id} className="card row">
         <button
@@ -94,10 +98,24 @@ export default function MenuHistoryPage() {
           <span className="row wrap" style={{ ['--gap' as string]: '6px', alignItems: 'center' }}>
             <strong>{label}</strong>
             {isCurrent && <span className="badge green">Открыто</span>}
+            {isOngoing && <span className="badge blue">Идёт сейчас</span>}
+            {isPast && <span className="badge">Прошло</span>}
           </span>
           <span className="muted small" style={{ display: 'block' }}>
             {range} · {m.days} {plural(m.days, 'день', 'дня', 'дней')} · изменено {new Date(m.updated_at).toLocaleDateString('ru-RU')}
           </span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={`Открыть покупки: ${label}`}
+          title="Список покупок"
+          onClick={() => {
+            setCurrentMenuId(m.id);
+            navigate('/shopping');
+          }}
+        >
+          <Icon name="cart" />
         </button>
         {canWrite && (
           <>
