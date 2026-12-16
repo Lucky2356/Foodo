@@ -784,6 +784,104 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByLabel('Бюджет на покупки за период, ₽ (необязательно)')).toHaveValue('5000');
     await noHorizontalScroll(page);
   });
+
+  test('kitchen-pantry ux surge: cooking plan/ingredients copy, pantry expiry sort, recipes sort, favorites sort/random, habits summary, articles prev/next & profile rename work at 360 px', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // 1. Cooking plan & mise-en-place checklist clipboard exports
+    await page.goto('./#/cooking');
+    await page.getByRole('button', { name: 'План на день' }).click();
+    await expect(page.getByText('План готовки скопирован')).toBeVisible();
+    await page.locator('.mise-en-place summary').click();
+    await page.getByRole('button', { name: 'Скопировать продукты' }).click();
+    await expect(page.getByText('Список продуктов скопирован')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 2. Pantry expiry-first sorting
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    let pantryDlg = page.getByRole('dialog');
+    let pantryPicker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await pantryPicker.click();
+    await pantryPicker.fill('Картофель');
+    await pantryDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await pantryDlg.getByRole('group', { name: 'Быстрый выбор количества' }).getByRole('button', { name: '500 г' }).click();
+    await pantryDlg.getByRole('button', { name: '+неделя' }).click();
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    pantryDlg = page.getByRole('dialog');
+    pantryPicker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await pantryPicker.click();
+    await pantryPicker.fill('Молоко');
+    await pantryDlg.getByRole('option', { name: /Молоко/ }).first().click();
+    await pantryDlg.getByRole('group', { name: 'Быстрый выбор количества' }).getByRole('button', { name: '500 мл' }).click();
+    await pantryDlg.getByRole('button', { name: '+3 дня' }).click();
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+
+    const expiryChip = page.getByRole('button', { name: 'Сначала по сроку' });
+    await expect(expiryChip).toBeVisible();
+    await expiryChip.click();
+    await expect(expiryChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', { name: /^По сроку годности/ })).toBeVisible();
+    await expect(page.locator('.pantry-line').first()).toContainText('Молоко');
+    await noHorizontalScroll(page);
+
+    // 3. Recipes 1-tap sort selector + add 2 favorites deterministically
+    await page.goto('./#/recipes');
+    await expect(page.getByText(/^Найдено: \d+$/)).toBeVisible();
+    await page.getByLabel('Сортировка рецептов').selectOption('time');
+    await expect(page).toHaveURL(/sort=time/);
+    await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(1);
+    await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(2);
+    await noHorizontalScroll(page);
+
+    // 4. Favorites sort + random pick
+    await page.goto('./#/favorites');
+    await expect(page.getByText('Найдено: 2')).toBeVisible();
+    await page.getByLabel('Сортировка избранного').selectOption('kcal');
+    await page.getByRole('button', { name: 'Случайное' }).click();
+    await expect(page).toHaveURL(/#\/recipes\/.+/);
+    await noHorizontalScroll(page);
+
+    // 5. Habits water week stats & all-done banner
+    await page.goto('./#/habits');
+    await expect(page.getByText(/за 7 дн\.:/)).toBeVisible();
+    await page.getByLabel('Новая привычка').fill('Овощи каждый день');
+    await page.getByRole('button', { name: 'Добавить привычку' }).click();
+    await page.getByLabel('Сегодня: Овощи каждый день').click();
+    await expect(page.getByText('Все привычки на сегодня выполнены — отличная серия!')).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 6. Articles prev/next navigation & filtered count
+    await page.goto('./#/articles');
+    const rubrics = page.getByRole('group', { name: 'Рубрики' }).getByRole('button');
+    if ((await rubrics.count()) > 1) {
+      await rubrics.nth(1).click();
+      await expect(page.getByText(/^Найдено статей: \d+$/)).toBeVisible();
+    }
+    await page.locator('.card-link').first().click();
+    await expect(page.getByText(/Следующая статья/)).toBeVisible();
+    await expect(page.getByText(/Предыдущая статья/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 7. Profile household rename & account backup reminder badge
+    await page.goto('./#/profile');
+    await page.getByRole('button', { name: 'Переименовать' }).click();
+    const nameDlg = page.getByRole('dialog');
+    await nameDlg.getByLabel('Название').fill('Дом на Озёрной');
+    await nameDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Дом на Озёрной' })).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/account');
+    await expect(page.getByText('Копия ещё не сохранялась')).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {

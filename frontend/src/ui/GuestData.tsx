@@ -136,7 +136,7 @@ export function GuestDataCard() {
           {stats.prices > 0 && <span className="badge">Цены: {stats.prices}</span>}
           {stats.water > 0 && <span className="badge">Вода: {stats.water}</span>}
           {stats.habits > 0 && <span className="badge">Привычки: {stats.habits}</span>}
-          <span className={`badge ${lastBackupAt ? 'green' : ''}`}>
+          <span className={`badge ${lastBackupAt ? 'green' : stats.menus > 0 || stats.pantry > 0 ? 'orange' : ''}`}>
             {lastBackupAt ? `Копия: ${new Date(lastBackupAt).toLocaleDateString('ru-RU')}` : 'Копия ещё не сохранялась'}
           </span>
         </div>
@@ -150,6 +150,7 @@ export function GuestDataCard() {
               const now = new Date().toISOString();
               writeLastBackup(now);
               setLastBackupAt(now);
+              toast('Резервная копия сохранена', { tone: 'success' });
             } catch (e) {
               reportError(e);
             }

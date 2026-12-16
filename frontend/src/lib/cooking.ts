@@ -3,7 +3,10 @@
 
 import { cleanQty, toBase } from '../engine';
 import type { BaseUnit, Catalog, Ingredient, Menu, PantryItem, Recipe } from '../engine';
+import { dayMonth, humanDate } from './dates';
+import { minutes, num, plural, quantity } from './format';
 import { ingredientPantryMatch } from './recipePantry';
+import { SLOT_NAMES } from './recipes';
 
 export interface CookTask {
   batchId: string;
@@ -132,6 +135,36 @@ export function summarizeCookDayIngredients(
       atHome: ingredientPantryMatch(catalog.products[item.productId], item.qty, item.unit, pantryItems, today).status === 'enough',
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
+function cookPortionsLabel(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  return `${num(rounded, 1)} ${Number.isInteger(rounded) ? plural(rounded, 'порция', 'порции', 'порций') : 'порции'}`;
+}
+
+/** Formats a cook day's prep plan (dishes, durations, portions, meals, fridge leftovers) for clipboard sharing. */
+export function formatCookDayPlanText(day: CookDay, today: string): string {
+  if (day.tasks.length === 0) return '';
+  const header = `Готовка (${humanDate(day.date, today).toLowerCase()})${day.activeMin !== null ? ` · активно ≈ ${minutes(day.activeMin)}` : ''}:`;
+  const lines = day.tasks.map((t) => {
+    const sameDay = t.meals.filter((m) => m.date === day.date).map((m) => (SLOT_NAMES[m.slot] ?? m.slot).toLowerCase());
+    const later = t.meals.filter((m) => m.date !== day.date).map((m) => `${(SLOT_NAMES[m.slot] ?? m.slot).toLowerCase()} ${dayMonth(m.date)}`);
+    const parts = [cookPortionsLabel(t.portions)];
+    if (t.totalMin !== null) parts.push(minutes(t.totalMin));
+    if (t.methodName) parts.push(t.methodName.toLowerCase());
+    const eatInfo = [sameDay.length ? `на ${sameDay.join(' и ')}` : null, ...later].filter(Boolean).join(', ');
+    const leftover = t.leftoverPortions > 0 ? ` · в холодильник ${cookPortionsLabel(t.leftoverPortions)} до ${dayMonth(t.lastMealDate)}` : '';
+    const status = t.cooked ? ' [готово]' : '';
+    return `• ${t.recipe?.name ?? 'Блюдо'} — ${parts.join(', ')}${eatInfo ? ` (${eatInfo})` : ''}${leftover}${status}`;
+  });
+  return `${header}\n${lines.join('\n')}`;
+}
+
+/** Formats a cook day's mise-en-place ingredient checklist for clipboard sharing. */
+export function formatCookDayIngredientsText(dayLabel: string, items: readonly CookDayIngredient[]): string {
+  if (items.length === 0) return '';
+  const lines = items.map((item) => `• ${item.name} — ${quantity(item.qty, item.unit)}${item.atHome ? ' (есть дома)' : ''}`);
+  return `Продукты для готовки (${dayLabel}):\n${lines.join('\n')}`;
 }
 
 const STEP_TIME_RE = /(\d+(?:[.,]\d+)?)\s*(?:[-–—]\s*(\d+(?:[.,]\d+)?)\s*)?(мин(?:ут[уыа]?)?|ч(?:ас(?:а|ов)?)?)(?![а-яёa-z])/gi;
