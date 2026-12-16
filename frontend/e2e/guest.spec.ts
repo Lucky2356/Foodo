@@ -1075,7 +1075,7 @@ test.describe('guest mode (static site, no server)', () => {
 
     await page.goto('./#/recipes?pantry=1&sort=pantry');
     await expect(page.locator('.recipe-card .badge').first()).toBeVisible();
-    await page.locator('.recipe-card a').first().click();
+    await page.locator('.recipe-card h3').first().click();
 
     const checkHomeBtn = page.getByRole('button', { name: /^Отметить что дома \(\d+\)$/ });
     await expect(checkHomeBtn).toBeVisible();
@@ -1092,8 +1092,10 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByText(/добавлено в меню/)).toBeVisible();
 
     await page.getByRole('button', { name: 'В избранное' }).click();
+    await expect(page.getByRole('button', { name: 'В избранном' })).toBeVisible();
     await page.goto('./#/recipes');
     await page.locator('.recipe-card button[aria-label^="В избранное:"]').first().click();
+    await expect(page.locator('.recipe-card button[aria-label^="Убрать из избранного:"]')).toHaveCount(2);
 
     await page.goto('./#/favorites');
     await expect(page.locator('.recipe-card .badge').first()).toBeVisible();
