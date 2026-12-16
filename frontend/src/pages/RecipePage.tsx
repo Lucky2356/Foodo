@@ -10,7 +10,7 @@ import { Banner, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '
 import { extractStepMinutes, formatCountdown } from '../lib/cooking';
 import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { macroEnergyShare, minutes, newId, num, plural } from '../lib/format';
-import { buildMissingManualLines, formatRecipeIngredientsText, ingredientPantryMatch, similarRecipes } from '../lib/recipePantry';
+import { buildMissingManualLines, formatFullRecipeText, formatRecipeIngredientsText, ingredientPantryMatch, similarRecipes } from '../lib/recipePantry';
 import { allergenName, CATEGORY_NAMES, equipmentName, SKILL_NAMES, SLOT_NAMES, summarize } from '../lib/recipes';
 import { useFullCatalog } from '../state/catalog';
 import { RecipeCard } from './RecipesPage';
@@ -199,6 +199,16 @@ export default function RecipePage() {
     }
   };
 
+  const shareFullRecipe = async () => {
+    const text = formatFullRecipeText(recipe, catalog, method, portions, units);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Рецепт скопирован в буфер обмена', { tone: 'success' });
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
   const toggleIng = (idx: number) => {
     setCheckedIngs((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
   };
@@ -255,16 +265,19 @@ export default function RecipePage() {
                 <button className={`btn ghost ${fav ? 'active' : ''}`} aria-pressed={fav} onClick={() => void toggleFavorite(recipe.id)}>
                   <Icon name="heart" size={18} fill={fav ? 'currentColor' : 'none'} /> {fav ? 'В избранном' : 'В избранное'}
                 </button>
-                {recipe.visibility === 'private' && (
-                  <>
-                    <Link className="btn ghost" to={`/recipes/${recipe.id}/edit`}>
-                      <Icon name="edit" size={18} /> Изменить
-                    </Link>
-                    <button className="btn ghost" onClick={() => setDeleteOpen(true)}>
-                      <Icon name="trash" size={18} /> Удалить
-                    </button>
-                  </>
-                )}
+              </>
+            )}
+            <button type="button" className="btn ghost" onClick={() => void shareFullRecipe()}>
+              <Icon name="share" size={18} /> Поделиться рецептом
+            </button>
+            {canWrite && recipe.visibility === 'private' && (
+              <>
+                <Link className="btn ghost" to={`/recipes/${recipe.id}/edit`}>
+                  <Icon name="edit" size={18} /> Изменить
+                </Link>
+                <button className="btn ghost" onClick={() => setDeleteOpen(true)}>
+                  <Icon name="trash" size={18} /> Удалить
+                </button>
               </>
             )}
           </div>
@@ -344,7 +357,7 @@ export default function RecipePage() {
               <h2>Ингредиенты</h2>
               {checkedIngs.length > 0 && (
                 <span className="badge green">
-                  Собрано {checkedIngs.length}/{recipe.ingredients.length}
+                  Собрано {checkedIngs.length}/{recipe.ingredients.length}{checkedIngs.length === recipe.ingredients.length ? ' ✓' : ''}
                 </span>
               )}
             </div>
@@ -459,7 +472,7 @@ export default function RecipePage() {
               {checkedSteps.length > 0 && (
                 <>
                   <span className="badge green">
-                    Шагов: {checkedSteps.length}/{method.steps.length}
+                    Шагов: {checkedSteps.length}/{method.steps.length}{checkedSteps.length === method.steps.length ? ' ✓' : ''}
                   </span>
                   <button type="button" className="btn small ghost" onClick={() => setCheckedSteps([])}>
                     Сбросить шаги
