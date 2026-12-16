@@ -26,6 +26,12 @@ export interface PeriodReportSummary {
   days: PeriodBar[];
 }
 
+/** Returns true when the menu's period still includes `today` or starts in the future. */
+export function isMenuActive(startDate: string, days: number, today: string): boolean {
+  if (!Number.isFinite(days) || days <= 0) return false;
+  return addDaysIso(startDate, days - 1) >= today;
+}
+
 /** Summarizes per-member daily nutrition metrics across the entire menu period. */
 export function summarizePeriodReport(report: MemberReport): PeriodReportSummary {
   const count = report.days.length;
