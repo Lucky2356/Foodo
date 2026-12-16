@@ -62,6 +62,9 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
   const showCustomHint = customMl !== null && !Number.isNaN(customMl) && validCustomMl === null;
   const days = Array.from({ length: 7 }, (_, i) => addDaysIso(today, i - 6));
   const max = Math.max(1, safeGoal, ...days.map((d) => water.data?.totals[d] ?? 0));
+  const remaining = Math.max(0, safeGoal - total);
+  const weekTotal = days.reduce((s, d) => s + (water.data?.totals[d] ?? 0), 0);
+  const daysAtGoal = days.filter((d) => (water.data?.totals[d] ?? 0) >= safeGoal).length;
 
   return (
     <section className="card stack">
@@ -79,7 +82,7 @@ function WaterCard({ member, canWrite }: { member: Member; canWrite: boolean }) 
             )}
           </div>
           <p className="muted small">
-            Цель {num(safeGoal / 1000, 1)} л · день по времени: {timeZoneName(tz)}
+            Цель {num(safeGoal / 1000, 1)} л · {remaining === 0 ? 'норма выполнена ✓' : `осталось ${num(remaining)} мл`} · за 7 дн.: {num(weekTotal / 1000, 1)} л ({daysAtGoal}/7 дн.) · время: {timeZoneName(tz)}
           </p>
         </div>
       </div>
@@ -268,6 +271,11 @@ export default function HabitsPage() {
             </div>
           )}
         </div>
+        {mine.length > 0 && doneTodayCount === mine.length && (
+          <Banner tone="ok" icon="check">
+            Все привычки на сегодня выполнены — отличная серия!
+          </Banner>
+        )}
         {habits.error && (
           <Banner tone="error" icon="warn">
             {habits.error}
