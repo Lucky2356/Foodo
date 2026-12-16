@@ -939,6 +939,95 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByText(/В базе сейчас: [\d\s\u00a0]+ рецептов · [\d\s\u00a0]+ продуктов · [\d\s\u00a0]+ статей/)).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('wave 7: profile BJU presets, start budget/taste reset, menu today jump/DishSheet macros/stepper, recipes AddToMenu context, shopping manual filter/source links & pantry recipes bridge work at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await onboard(page);
+
+    // 1. ProfilePage MemberSheet 1-tap macro presets & member badge
+    await page.goto('./#/profile');
+    await page.getByRole('button', { name: /^Изменить:/ }).first().click();
+    const memberDlg = page.getByRole('dialog');
+    await memberDlg.getByRole('button', { name: 'По цели калорий' }).click();
+    await memberDlg.getByLabel('Цель, ккал в день').fill('2000');
+    const macroPreset = memberDlg.getByRole('group', { name: 'Быстрый выбор БЖУ' }).getByRole('button', { name: '30/30/40 · баланс' });
+    await macroPreset.click();
+    await expect(macroPreset).toHaveAttribute('aria-pressed', 'true');
+    await expect(memberDlg.getByText(/Из БЖУ: ≈/)).toBeVisible();
+    await memberDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText(/Б 150 · Ж 67 · У 200 г/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 2. StartPage daily budget estimate & 1-tap taste reset
+    await page.goto('./#/start?step=5');
+    await page.locator('.chip.like').first().click();
+    const resetTaste = page.getByRole('button', { name: 'Сбросить предпочтения' });
+    await expect(resetTaste).toBeVisible();
+    await resetTaste.click();
+    await expect(resetTaste).toHaveCount(0);
+
+    await page.goto('./#/start?step=7');
+    await page.getByRole('group', { name: 'Быстрый выбор бюджета' }).getByRole('button', { name: /^7[\s\u00a0]000 ₽$/ }).click();
+    await expect(page.getByText(/^Ориентир: ≈ \d+.*₽ на человека в день/)).toBeVisible();
+    await noHorizontalScroll(page);
+
+    // 3. MenuPage today jump, DishSheet nutrition readout & NewMenuSheet days stepper
+    await page.goto('./#/menu');
+    await page.getByRole('button', { name: 'Следующий день' }).click();
+    const todayBtn = page.getByRole('button', { name: 'Сегодня', exact: true });
+    await expect(todayBtn).toBeVisible();
+    await todayBtn.click();
+    await expect(todayBtn).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Ещё', exact: true }).first().click();
+    const dishDlg = page.getByRole('dialog');
+    await expect(dishDlg.getByText(/^На 1 порцию: .* · Б [\d\s\u00a0]+ · Ж [\d\s\u00a0]+ · У [\d\s\u00a0]+ г/)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Новое меню' }).click();
+    const newMenuDlg = page.getByRole('dialog');
+    await expect(newMenuDlg.getByRole('button', { name: 'Увеличить: Дней в меню' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await noHorizontalScroll(page);
+
+    // 4. RecipesPage AddToMenuSheet scheduled slot context
+    await page.goto('./#/recipes');
+    await page.getByRole('button', { name: 'В меню', exact: true }).first().click();
+    await expect(page.getByRole('dialog').getByText(/^(Уже в приёме:|Сейчас приём пустой)/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await noHorizontalScroll(page);
+
+    // 5. ShoppingPage manual filter chip & clickable source recipe link in detail sheet
+    await page.goto('./#/shopping');
+    await page.getByLabel('Добавить свою строку').fill('Салфетки');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const manualChip = page.getByRole('button', { name: 'Свои (1)' });
+    await expect(manualChip).toBeVisible();
+    await manualChip.click();
+    await expect(manualChip).toHaveAttribute('aria-pressed', 'true');
+    await manualChip.click();
+
+    await page.locator('.shop-line:not(:has-text("своё")) button').first().click();
+    const itemDlg = page.getByRole('dialog');
+    await expect(itemDlg.getByText('Для каких блюд')).toBeVisible();
+    await expect(itemDlg.locator('a[href*="#/recipes/"]').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await noHorizontalScroll(page);
+
+    // 6. PantryPage recipes-from-pantry header CTA & per-product recipes link inside PantrySheet
+    await page.goto('./#/pantry');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const pantryDlg = page.getByRole('dialog');
+    const pantryPicker = pantryDlg.getByRole('combobox', { name: 'Продукт' });
+    await pantryPicker.click();
+    await pantryPicker.fill('Картофель');
+    await pantryDlg.getByRole('option', { name: /Картофель/ }).first().click();
+    await expect(pantryDlg.getByRole('link', { name: 'Рецепты с продуктом' })).toBeVisible();
+    await pantryDlg.getByRole('group', { name: 'Быстрый выбор количества' }).getByRole('button', { name: '500 г' }).click();
+    await pantryDlg.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByRole('link', { name: 'Рецепты из остатков' })).toBeVisible();
+    await noHorizontalScroll(page);
+  });
 });
 
 test.describe('published prices', () => {

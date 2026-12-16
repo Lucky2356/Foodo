@@ -59,6 +59,7 @@ export default function ShoppingPage() {
   const [editing, setEditing] = useState<ManualViewLine | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [onlyNoPrice, setOnlyNoPrice] = useState(false);
+  const [onlyManual, setOnlyManual] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [exporting, setExporting] = useState<string | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
@@ -227,6 +228,7 @@ export default function ShoppingPage() {
   const missingPricesCount = view?.totals.missing_prices.length ?? 0;
   const anyPrice = Boolean(view?.lines.some((l) => l.price_kop !== null));
   const effectiveOnlyNoPrice = onlyNoPrice && anyPrice && missingPricesCount > 0;
+  const effectiveOnlyManual = onlyManual && Boolean(view && view.manual_lines.length > 0);
 
   const buckets = useMemo(() => {
     const map = new Map<string, DeptBucket>();
@@ -243,6 +245,7 @@ export default function ShoppingPage() {
       const done = l.purchased || l.at_home || l.to_buy === 0;
       b.totalCount += 1;
       if (done) b.doneCount += 1;
+      if (effectiveOnlyManual) continue;
       if (hideDone && done) continue;
       if (effectiveOnlyNoPrice && !(l.to_buy > 0 && !l.at_home && l.purchase_cost_kop === null)) continue;
       if (q && !normalizeSearch(l.name).includes(q)) continue;
@@ -262,7 +265,7 @@ export default function ShoppingPage() {
       b.visibleCount += 1;
     }
     return departments.map((d) => map.get(d)).filter((b): b is DeptBucket => Boolean(b && b.visibleCount > 0));
-  }, [view, hideDone, effectiveOnlyNoPrice, q, departments]);
+  }, [view, hideDone, effectiveOnlyNoPrice, effectiveOnlyManual, q, departments]);
 
   if (menuLoading) return <Loading />;
   if (!record)
@@ -279,6 +282,7 @@ export default function ShoppingPage() {
 
   const remaining = view.lines.filter((l) => !l.purchased && !l.at_home && l.to_buy > 0).length + view.manual_lines.filter((l) => !l.purchased && !l.at_home).length;
   const total = view.lines.filter((l) => l.to_buy > 0).length + view.manual_lines.length;
+  const boughtPct = total > 0 ? Math.round(((total - remaining) / total) * 100) : 100;
   const allItemsCount = view.lines.length + view.manual_lines.length;
   const purchasedIds = view.lines.filter((l) => l.purchased && !l.transferred && l.convertible && l.buy_qty > 0).map((l) => l.id);
   const purchasedManualCount = view.manual_lines.filter((m) => m.purchased).length;
@@ -335,7 +339,13 @@ export default function ShoppingPage() {
       <PageHead
         eyebrow={`Меню с ${dayMonth(record.menu.start_date)} · ${record.menu.days} ${plural(record.menu.days, 'день', 'дня', 'дней')}`}
         title="Покупки"
-        subtitle={total === 0 ? 'Покупать ничего не нужно' : `Осталось купить: ${remaining} из ${total} ${plural(total, 'позиции', 'позиций', 'позиций')}`}
+        subtitle={
+          total === 0
+            ? 'Покупать ничего не нужно'
+            : remaining === 0
+              ? `Всё куплено ✓ (${total})`
+              : `Осталось купить: ${remaining} из ${total} ${plural(total, 'позиции', 'позиций', 'позиций')} · куплено ${boughtPct}%`
+        }
         actions={
           <>
             {remaining > 0 && remaining < total && (
@@ -526,12 +536,28 @@ export default function ShoppingPage() {
               type="button"
               className="chip small"
               aria-pressed={effectiveOnlyNoPrice}
-              onClick={() => setOnlyNoPrice((v) => !v)}
+              onClick={() => {
+                setOnlyNoPrice((v) => !v);
+                setOnlyManual(false);
+              }}
             >
               Без цены ({missingPricesCount})
             </button>
           )}
-          {buckets.length > 1 && !q && !effectiveOnlyNoPrice && (
+          {view.manual_lines.length > 0 && (
+            <button
+              type="button"
+              className="chip small"
+              aria-pressed={effectiveOnlyManual}
+              onClick={() => {
+                setOnlyManual((v) => !v);
+                setOnlyNoPrice(false);
+              }}
+            >
+              Свои ({view.manual_lines.length})
+            </button>
+          )}
+          {buckets.length > 1 && !q && !effectiveOnlyNoPrice && !effectiveOnlyManual && (
             <button type="button" className="btn ghost small" aria-expanded={allExpanded} onClick={toggleAllDepts}>
               {allExpanded ? 'Свернуть отделы' : 'Развернуть отделы'}
             </button>
@@ -552,14 +578,16 @@ export default function ShoppingPage() {
           </div>
         )}
       </div>
-      {buckets.length === 0 && (q || hideDone || effectiveOnlyNoPrice) ? (
+      {buckets.length === 0 && (q || hideDone || effectiveOnlyNoPrice || effectiveOnlyManual) ? (
         <div className="card soft stack" style={{ alignItems: 'flex-start' }}>
           <p className="small muted" style={{ margin: 0 }}>
             {q
               ? `По запросу «${query.trim()}» ничего не найдено.`
               : effectiveOnlyNoPrice
                 ? 'Скрытых позиций без цены нет.'
-                : 'Все нужные позиции уже куплены или есть дома.'}
+                : effectiveOnlyManual
+                  ? 'Все свои строки уже куплены или есть дома.'
+                  : 'Все нужные позиции уже куплены или есть дома.'}
           </p>
           <button
             type="button"
@@ -568,6 +596,7 @@ export default function ShoppingPage() {
               setQuery('');
               setHideDone(false);
               setOnlyNoPrice(false);
+              setOnlyManual(false);
             }}
           >
             Показать весь список
@@ -578,14 +607,14 @@ export default function ShoppingPage() {
         <div className="shop-columns">
           {buckets.map((b) => {
             const allDone = b.doneCount === b.totalCount;
-            const isOpen = Boolean(q) || effectiveOnlyNoPrice || !collapsed.has(b.dept);
+            const isOpen = Boolean(q) || effectiveOnlyNoPrice || effectiveOnlyManual || !collapsed.has(b.dept);
             return (
               <section key={b.dept} aria-label={b.dept}>
                 <details
                   className="shop-dept-box"
                   open={isOpen}
                   onToggle={(e) => {
-                    if (q || effectiveOnlyNoPrice) return;
+                    if (q || effectiveOnlyNoPrice || effectiveOnlyManual) return;
                     const nowOpen = e.currentTarget.open;
                     setCollapsed((prev) => {
                       const next = new Set(prev);
@@ -783,27 +812,39 @@ export default function ShoppingPage() {
               <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                 {detail.sources.map((s, i) => (
                   <li key={i} className="small">
-                    {s.recipe_name}, {dayMonth(s.cook_date)} — {qty(s.qty, detail.unit)}
+                    <Link to={`/recipes/${s.recipe_id}`} onClick={() => setDetail(null)}>
+                      {s.recipe_name}
+                    </Link>
+                    , {dayMonth(s.cook_date)} — {qty(s.qty, detail.unit)}
                   </li>
                 ))}
               </ul>
             </div>
-            {canWrite && (
+            {(canWrite || detail.from_pantry > 0) && (
               <div className="row wrap">
-                <button type="button" className="btn" onClick={() => { toggle(detail.id, 'at_home'); setDetail(null); }}>
-                  <Icon name="home" size={18} /> {detail.at_home ? 'Нет дома' : 'Есть дома'}
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => {
-                    const pid = detail.product_id;
-                    setDetail(null);
-                    setPriceProductId(pid);
-                  }}
-                >
-                  <Icon name="store" size={18} /> {detail.price_kop !== null ? 'Обновить цену' : 'Указать цену'}
-                </button>
+                {canWrite && (
+                  <>
+                    <button type="button" className="btn" onClick={() => { toggle(detail.id, 'at_home'); setDetail(null); }}>
+                      <Icon name="home" size={18} /> {detail.at_home ? 'Нет дома' : 'Есть дома'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => {
+                        const pid = detail.product_id;
+                        setDetail(null);
+                        setPriceProductId(pid);
+                      }}
+                    >
+                      <Icon name="store" size={18} /> {detail.price_kop !== null ? 'Обновить цену' : 'Указать цену'}
+                    </button>
+                  </>
+                )}
+                {detail.from_pantry > 0 && (
+                  <Link className="btn ghost" to="/pantry" onClick={() => setDetail(null)}>
+                    <Icon name="box" size={18} /> Остатки дома
+                  </Link>
+                )}
               </div>
             )}
           </div>

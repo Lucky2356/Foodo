@@ -597,9 +597,24 @@ export function AddToMenuSheet({
   const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const dates = [...new Set(record.menu.meals.map((m) => m.date))];
   const slots = record.menu.slots;
-  const [date, setDate] = useState(() => (dates.includes(today) ? today : (dates[0] ?? today)));
+  const initialDate = dates.includes(today) ? today : (dates[0] ?? today);
+  const [date, setDate] = useState(initialDate);
   const [slot, setSlot] = useState(() => slots.find((s) => recipe.meal_types.includes(s)) ?? slots[0] ?? 'lunch');
+  const [week, setWeek] = useState(() => Math.max(0, Math.floor(Math.max(0, dates.indexOf(initialDate)) / 7)));
   const [busy, setBusy] = useState(false);
+
+  const weekCount = Math.ceil(dates.length / 7);
+  const visibleDates = dates.length > 7 ? dates.slice(week * 7, week * 7 + 7) : dates;
+  const slotDishes = useMemo(() => {
+    const meal = record.menu.meals.find((m) => m.date === date && m.slot === slot);
+    if (!meal) return [];
+    return meal.items
+      .map((item) => {
+        const batch = record.menu.batches.find((b) => b.id === item.batch_id);
+        return batch ? (record.menu.snapshot.recipes[batch.recipe_id]?.name ?? batch.recipe_id) : null;
+      })
+      .filter((x): x is string => Boolean(x));
+  }, [record.menu, date, slot]);
 
   const submit = async () => {
     setBusy(true);
@@ -624,8 +639,17 @@ export function AddToMenuSheet({
       <div className="stack">
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
           <span className="label">День</span>
+          {weekCount > 1 && (
+            <div className="chips" role="group" aria-label="Неделя">
+              {Array.from({ length: weekCount }, (_, i) => (
+                <button key={i} type="button" className="chip small" aria-pressed={week === i} onClick={() => setWeek(i)}>
+                  Неделя {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="chips">
-            {dates.map((d) => (
+            {visibleDates.map((d) => (
               <Chip key={d} on={date === d} onClick={() => setDate(d)}>
                 {humanDate(d, today)}
               </Chip>
@@ -641,6 +665,9 @@ export function AddToMenuSheet({
               </Chip>
             ))}
           </div>
+          <p className="muted small" style={{ margin: 0 }}>
+            {slotDishes.length > 0 ? `Уже в приёме: ${slotDishes.join(', ')}` : 'Сейчас приём пустой'}
+          </p>
         </div>
       </div>
     </Sheet>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { availableDisplayUnits, cleanQty, toBase, UNIT_NAMES } from '../engine';
 import type { Product, RecipeUnit } from '../engine';
 import { useApp, useLoad } from '../state/app';
@@ -160,21 +161,26 @@ export default function PantryPage() {
           items.length > 0 || canWrite ? (
             <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
               {items.length > 0 && (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={async () => {
-                    const text = formatPantryText(items, catalog);
-                    try {
-                      await navigator.clipboard.writeText(text);
-                      toast('Список остатков скопирован', { tone: 'success' });
-                    } catch {
-                      toast('Не удалось скопировать список', { tone: 'error' });
-                    }
-                  }}
-                >
-                  <Icon name="copy" size={18} /> Скопировать
-                </button>
+                <>
+                  <Link className="btn ghost" to="/recipes?pantry=1&sort=pantry">
+                    <Icon name="book" size={18} /> Рецепты из остатков
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={async () => {
+                      const text = formatPantryText(items, catalog);
+                      try {
+                        await navigator.clipboard.writeText(text);
+                        toast('Список остатков скопирован', { tone: 'success' });
+                      } catch {
+                        toast('Не удалось скопировать список', { tone: 'error' });
+                      }
+                    }}
+                  >
+                    <Icon name="copy" size={18} /> Скопировать
+                  </button>
+                </>
               )}
               {canWrite && (
                 <button type="button" className="btn primary" onClick={() => setEditing('new')}>
@@ -407,9 +413,16 @@ function PantrySheet({ item, locations, today, onClose, onSaved }: { item: Pantr
       onClose={onClose}
       title={item ? 'Изменить остаток' : 'Добавить продукт'}
       footer={
-        <button type="button" className="btn primary" disabled={!valid} onClick={() => void save()}>
-          Сохранить
-        </button>
+        <>
+          <button type="button" className="btn primary" disabled={!valid} onClick={() => void save()}>
+            Сохранить
+          </button>
+          {product && (
+            <Link className="btn ghost" to={`/recipes?q=${encodeURIComponent(product.name)}`} onClick={onClose}>
+              Рецепты с продуктом
+            </Link>
+          )}
+        </>
       }
     >
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (valid) void save(); }}>

@@ -305,26 +305,35 @@ export default function MenuPage() {
           </div>
           <div className="day-nav-head">
             <h2>{humanDate(current, today)}</h2>
-            {dates.length > 1 && (
+            {(dates.length > 1 || (dates.includes(today) && current !== today)) && (
               <div className="row" style={{ ['--gap' as string]: '4px' }}>
-                <button
-                  type="button"
-                  className="icon-btn small"
-                  disabled={dayIndex <= 0}
-                  aria-label="Предыдущий день"
-                  onClick={() => dayIndex > 0 && setDate(dates[dayIndex - 1] as string)}
-                >
-                  <Icon name="back" size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn small"
-                  disabled={dayIndex < 0 || dayIndex >= dates.length - 1}
-                  aria-label="Следующий день"
-                  onClick={() => dayIndex >= 0 && dayIndex < dates.length - 1 && setDate(dates[dayIndex + 1] as string)}
-                >
-                  <Icon name="chevron" size={16} />
-                </button>
+                {dates.includes(today) && current !== today && (
+                  <button type="button" className="btn ghost small" onClick={() => setDate(today)}>
+                    Сегодня
+                  </button>
+                )}
+                {dates.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      disabled={dayIndex <= 0}
+                      aria-label="Предыдущий день"
+                      onClick={() => dayIndex > 0 && setDate(dates[dayIndex - 1] as string)}
+                    >
+                      <Icon name="back" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      disabled={dayIndex < 0 || dayIndex >= dates.length - 1}
+                      aria-label="Следующий день"
+                      onClick={() => dayIndex >= 0 && dayIndex < dates.length - 1 && setDate(dates[dayIndex + 1] as string)}
+                    >
+                      <Icon name="chevron" size={16} />
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -917,6 +926,9 @@ function DishSheet({
   const [moveOpen, setMoveOpen] = useState(false);
   const menu = record.menu;
   const recipe = ref.recipe;
+  const dishSnap = useMemo(() => snapshotCatalog(menu, fullCatalog), [menu, fullCatalog]);
+  const dishSum = useMemo(() => (recipe ? summarize(dishSnap, recipe) : null), [dishSnap, recipe]);
+  const dishShare = dishSum ? macroEnergyShare(dishSum.perServing.protein.value, dishSum.perServing.fat.value, dishSum.perServing.carbs.value) : null;
   const dates = [...new Set(menu.meals.map((m) => m.date))];
   const [moveWeek, setMoveWeek] = useState(() => Math.max(0, Math.floor(Math.max(0, dates.indexOf(dish.date)) / 7)));
   const weekCount = Math.ceil(dates.length / 7);
@@ -1000,6 +1012,13 @@ function DishSheet({
             </div>
           ))}
         </div>
+        {dishSum && (
+          <p className="muted small" style={{ margin: 0 }}>
+            На 1 порцию: {kcal(dishSum.perServing.kcal.value)} · Б {num(dishSum.perServing.protein.value)} · Ж {num(dishSum.perServing.fat.value)} · У {num(dishSum.perServing.carbs.value)} г
+            {Math.abs(dishTotalPortions - 1) > 1e-6 && ` · всего (×${num(dishTotalPortions, 2)}): ${kcal(dishSum.perServing.kcal.value * dishTotalPortions)}`}
+            {dishShare && ` · Б/Ж/У ${dishShare.proteinPct}/${dishShare.fatPct}/${dishShare.carbsPct}%`}
+          </p>
+        )}
         <div className="row wrap">
           {recipe && (
             <>
@@ -1253,14 +1272,17 @@ function NewMenuSheet({ open, onClose, record, onCreated }: { open: boolean; onC
         </div>
         <div className="stack" style={{ ['--gap' as string]: '8px' }}>
           <span className="label">На сколько дней</span>
-          <div className="chips">
-            {[...new Set([1, 3, 7, 14, 30, 35, household?.settings.days ?? 7])]
-              .sort((a, b) => a - b)
-              .map((d) => (
-                <button key={d} className="chip" aria-pressed={days === d} onClick={() => setDays(d)}>
-                  {d} {plural(d, 'день', 'дня', 'дней')}
-                </button>
-              ))}
+          <div className="row wrap" style={{ ['--gap' as string]: '8px' }}>
+            <div className="chips">
+              {[...new Set([1, 3, 7, 14, 30, 35, household?.settings.days ?? 7])]
+                .sort((a, b) => a - b)
+                .map((d) => (
+                  <button key={d} className="chip" aria-pressed={days === d} onClick={() => setDays(d)}>
+                    {d} {plural(d, 'день', 'дня', 'дней')}
+                  </button>
+                ))}
+            </div>
+            <Stepper value={days} onChange={setDays} min={1} max={35} step={1} format={(v) => `${v} дн.`} label="Дней в меню" />
           </div>
         </div>
         <button className="btn primary big" onClick={() => void generate()} disabled={busy} data-autofocus>

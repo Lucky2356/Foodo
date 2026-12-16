@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bmiLabel, macroEnergyShare, readingMinutes, unitPriceLabel } from '../format';
+import { bmiLabel, macroEnergyShare, macroPresetGrams, readingMinutes, unitPriceLabel } from '../format';
 
 describe('unitPriceLabel', () => {
   it('computes equivalent price per 1 kg, 1 l, or 1 pc', () => {
@@ -45,5 +45,26 @@ describe('macroEnergyShare', () => {
     // P: 200 kcal (26%), F: 180 kcal (23%), C: 400 kcal (remainder 51%) -> 100%
     expect(share).toEqual({ proteinPct: 26, fatPct: 23, carbsPct: 51 });
     expect(share!.proteinPct + share!.fatPct + share!.carbsPct).toBe(100);
+  });
+});
+
+describe('macroPresetGrams', () => {
+  it('calculates gram targets from kcal and P/F/C ratios', () => {
+    expect(macroPresetGrams(2000, { p: 30, f: 30, c: 40 })).toEqual({
+      protein: 150,
+      fat: 67,
+      carbs: 200,
+    });
+    expect(macroPresetGrams(1800, { p: 35, f: 25, c: 40 })).toEqual({
+      protein: 158,
+      fat: 50,
+      carbs: 180,
+    });
+  });
+
+  it('returns null for missing or non-positive inputs', () => {
+    expect(macroPresetGrams(null, { p: 30, f: 30, c: 40 })).toBeNull();
+    expect(macroPresetGrams(0, { p: 30, f: 30, c: 40 })).toBeNull();
+    expect(macroPresetGrams(2000, { p: 0, f: 0, c: 0 })).toBeNull();
   });
 });

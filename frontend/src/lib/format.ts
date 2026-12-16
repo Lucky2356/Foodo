@@ -115,6 +115,21 @@ export function macroEnergyShare(
   return { proteinPct, fatPct, carbsPct };
 }
 
+/** Computes rounded daily macro gram targets from a calorie budget and P/F/C energy percentages. */
+export function macroPresetGrams(
+  kcalTarget: number | null | undefined,
+  ratios: { p: number; f: number; c: number },
+): { protein: number; fat: number; carbs: number } | null {
+  if (kcalTarget == null || !Number.isFinite(kcalTarget) || kcalTarget <= 0) return null;
+  const totalPct = ratios.p + ratios.f + ratios.c;
+  if (!Number.isFinite(totalPct) || totalPct <= 0) return null;
+  return {
+    protein: Math.round((kcalTarget * (ratios.p / totalPct)) / 4),
+    fat: Math.round((kcalTarget * (ratios.f / totalPct)) / 9),
+    carbs: Math.round((kcalTarget * (ratios.c / totalPct)) / 4),
+  };
+}
+
 /** «Сегодня» → «сегодня» for use after a comma. */
 export function lowerFirst(text: string): string {
   return text ? text[0]!.toLowerCase() + text.slice(1) : text;
