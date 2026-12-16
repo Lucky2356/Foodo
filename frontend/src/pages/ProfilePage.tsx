@@ -50,12 +50,36 @@ export default function ProfilePage() {
   const [editing, setEditing] = useState<Member | 'new' | null>(null);
   // Removal is confirmed first: undoing it would give the person a new id and detach them from the menu.
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [householdName, setHouseholdName] = useState('');
+  const [renamingBusy, setRenamingBusy] = useState(false);
   const theme = storedTheme();
   const textScale = storedTextScale();
   const chains = useLoad(() => loadChains(), []);
   if (!household) return <Loading />;
   const chainName = household.store_chain_id ? (chains.data?.find((c) => c.id === household.store_chain_id)?.name ?? null) : null;
   const lookSummary = `${THEME_NAMES[theme]}${textScale === 'large' ? ' · крупный текст' : ''}`;
+  const targetKcalSum = household.members.reduce(
+    (s, m) => s + (m.portion_mode === 'target' && m.kcal_target ? m.kcal_target : 0),
+    0,
+  );
+  const subtitle = `Участников: ${household.members.length}${targetKcalSum > 0 ? ` · цели: ${num(targetKcalSum)} ккал/день` : ''}`;
+
+  const saveHouseholdName = async () => {
+    const clean = householdName.trim();
+    if (!clean || !canWrite || renamingBusy) return;
+    setRenamingBusy(true);
+    try {
+      await gateway.updateHousehold({ name: clean });
+      await refreshHousehold();
+      setRenaming(false);
+      toast('Название семьи обновлено', { tone: 'success' });
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setRenamingBusy(false);
+    }
+  };
 
   const removeMember = async (m: Member) => {
     try {
@@ -72,7 +96,25 @@ export default function ProfilePage() {
 
   return (
     <div className="stack medium" style={{ ['--gap' as string]: '18px' }}>
-      <PageHead eyebrow={user ? user.email : 'Гостевой режим'} title={household.name} subtitle="Кто ест, настройки и ваши данные" />
+      <PageHead
+        eyebrow={user ? user.email : 'Гостевой режим'}
+        title={household.name}
+        subtitle={subtitle}
+        actions={
+          canWrite ? (
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => {
+                setHouseholdName(household.name);
+                setRenaming(true);
+              }}
+            >
+              <Icon name="edit" size={16} /> Переименовать
+            </button>
+          ) : undefined
+        }
+      />
       {!canWrite && (
         <Banner icon="info">
           Доступ «только просмотр»: изменять участников и настройки могут редактор и владелец семьи.
@@ -166,6 +208,30 @@ export default function ProfilePage() {
           ))}
         </nav>
       </section>
+      {renaming && canWrite && (
+        <Sheet
+          open
+          onClose={() => setRenaming(false)}
+          title="Название семьи"
+          footer={
+            <button type="button" className="btn primary" disabled={renamingBusy || !householdName.trim()} onClick={() => void saveHouseholdName()}>
+              Сохранить
+            </button>
+          }
+        >
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveHouseholdName();
+            }}
+          >
+            <Field label="Название">
+              <input className="input" maxLength={100} value={householdName} onChange={(e) => setHouseholdName(e.target.value)} data-autofocus />
+            </Field>
+          </form>
+        </Sheet>
+      )}
       {removing && (
         <Sheet
           open
