@@ -1,6 +1,6 @@
 import { UNIT_NAMES, cleanQty, convertQuantity, toBase } from '../engine';
-import type { BaseUnit, Catalog, Ingredient, ManualLine, PantryItem, Product, Recipe, RecipeUnit } from '../engine';
-import { num, plural } from './format';
+import type { BaseUnit, Catalog, CookingMethod, Ingredient, ManualLine, PantryItem, Product, Recipe, RecipeUnit } from '../engine';
+import { minutes, num, plural } from './format';
 import { guessDepartment, normalizeSearch } from './shopping';
 
 export interface IngredientPantryMatch {
@@ -160,6 +160,25 @@ export function formatRecipeIngredientsText(
     return `- ${name} — ${approx}${qtyStr} ${UNIT_NAMES[unit] ?? unit}`;
   });
   return [header, ...lines].join('\n');
+}
+
+/** Formats the complete recipe (scaled ingredients + method steps) as plain text for sharing. */
+export function formatFullRecipeText(
+  recipe: Recipe,
+  catalog: Catalog,
+  method: CookingMethod,
+  servings = recipe.servings,
+  units: Record<number, RecipeUnit> = {},
+): string {
+  const ingText = formatRecipeIngredientsText(recipe, catalog, servings, units);
+  const timing = `${minutes(method.total_min)} (активно ${minutes(method.active_min)})`;
+  const steps = method.steps.map((s, idx) => `${idx + 1}. ${s}`);
+  return [
+    ingText,
+    '',
+    `Приготовление (${method.name.toLowerCase()}, ${timing}):`,
+    ...steps,
+  ].join('\n');
 }
 
 /** Picks up to `limit` other recipes from the same category (preferring recipes with photos). */
