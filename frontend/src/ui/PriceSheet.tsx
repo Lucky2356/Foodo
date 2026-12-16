@@ -3,7 +3,7 @@ import { toBase } from '../engine';
 import type { Product } from '../engine';
 import type { NewPrice, OwnPrice } from '../data/types';
 import { loadChains } from '../data/geo';
-import { unitPriceLabel } from '../lib/format';
+import { num, unitPriceLabel } from '../lib/format';
 import { useApp, useLoad } from '../state/app';
 import { Field, NumberInput, Segmented, Sheet } from './kit';
 import { ProductPicker } from './ProductPicker';
@@ -56,6 +56,7 @@ export function PriceSheet({
   // Only units the product converts to: a price «за шт.» for flour would never reach the list.
   const units = (Object.keys(PRICE_UNITS) as NewPrice['package_unit'][]).filter((u) => !product || toBase(product, 1, u) !== null);
   const unitBad = product !== null && !units.includes(unit);
+  const sizePresets = unit === 'pcs' ? [1, 6, 10] : unit === 'kg' || unit === 'l' ? [0.5, 1, 2] : [250, 500, 900, 1000];
   const valid = product && price !== null && size !== null && !priceBad && !sizeBad && !unitBad;
   const unitPreview = !priceBad && !sizeBad ? unitPriceLabel(price, size, unit) : null;
   const save = async () => {
@@ -98,6 +99,19 @@ export function PriceSheet({
               {unitBad && <option value={unit}>{PRICE_UNITS[unit]}</option>}
             </select>
           </Field>
+        </div>
+        <div className="chips" role="group" aria-label="Быстрый выбор упаковки">
+          {sizePresets.map((preset) => (
+            <button
+              type="button"
+              key={preset}
+              className="chip small"
+              aria-pressed={size === preset}
+              onClick={() => setSize(preset)}
+            >
+              {num(preset, 1)} {PRICE_UNITS[unit]}
+            </button>
+          ))}
         </div>
         {unitPreview && (
           <p className="muted small" aria-live="polite" style={{ margin: 0 }}>
