@@ -16,7 +16,10 @@ export default function ArticlesPage() {
   const article = articleIndex >= 0 ? seedArticles[articleIndex] : null;
   if (articleId && !article) return <Empty page icon="leaf" title="Статья не найдена" action={<Link className="btn" to="/articles">Все статьи</Link>} />;
   if (article) {
+    const prevArticle = seedArticles[(articleIndex - 1 + seedArticles.length) % seedArticles.length];
     const nextArticle = seedArticles[(articleIndex + 1) % seedArticles.length];
+    const showPrev = prevArticle && prevArticle.id !== article.id && prevArticle.id !== nextArticle?.id;
+    const showNext = nextArticle && nextArticle.id !== article.id;
     return (
       <article className="stack narrow article fade-in" style={{ ['--gap' as string]: '16px' }}>
         <Link to="/articles" className="btn ghost small" style={{ alignSelf: 'flex-start' }}>
@@ -32,14 +35,27 @@ export default function ArticlesPage() {
             <p key={i}>{p}</p>
           ))}
         </div>
-        {nextArticle && nextArticle.id !== article.id && (
-          <Link to={`/articles/${nextArticle.id}`} className="card card-link row" style={{ marginTop: 8 }}>
-            <div className="grow">
-              <span className="muted tiny">Следующая статья · {nextArticle.category_name}</span>
-              <strong style={{ display: 'block' }}>{nextArticle.title}</strong>
-            </div>
-            <Icon name="chevron" size={18} />
-          </Link>
+        {(showPrev || showNext) && (
+          <div className="stack" style={{ ['--gap' as string]: '10px', marginTop: 8 }}>
+            {showPrev && (
+              <Link to={`/articles/${prevArticle.id}`} className="card card-link row">
+                <Icon name="back" size={18} />
+                <div className="grow">
+                  <span className="muted tiny">Предыдущая статья · {prevArticle.category_name}</span>
+                  <strong style={{ display: 'block' }}>{prevArticle.title}</strong>
+                </div>
+              </Link>
+            )}
+            {showNext && (
+              <Link to={`/articles/${nextArticle.id}`} className="card card-link row">
+                <div className="grow">
+                  <span className="muted tiny">Следующая статья · {nextArticle.category_name}</span>
+                  <strong style={{ display: 'block' }}>{nextArticle.title}</strong>
+                </div>
+                <Icon name="chevron" size={18} />
+              </Link>
+            )}
+          </div>
         )}
       </article>
     );
@@ -49,6 +65,7 @@ export default function ArticlesPage() {
     if (tokens.length > 0 && !matchesSearch(`${a.title} ${a.summary} ${a.body}`, tokens)) return false;
     return true;
   });
+  const isFiltered = topic !== null || tokens.length > 0;
   return (
     <div className="stack">
       <PageHead eyebrow="Журнал" title="Статьи" subtitle="Коротко о меню, КБЖУ, покупках и честных данных." />
@@ -83,6 +100,11 @@ export default function ArticlesPage() {
             </Chip>
           ))}
         </div>
+      )}
+      {isFiltered && list.length > 0 && (
+        <p className="muted small" style={{ margin: 0 }}>
+          Найдено статей: {list.length}
+        </p>
       )}
       {list.length === 0 ? (
         <Empty
