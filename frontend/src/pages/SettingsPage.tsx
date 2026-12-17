@@ -18,6 +18,7 @@ import { fetchPriceSourcesStatus } from '../data/prices';
 import type { PriceSourceStatus } from '../data/prices';
 import { NATIVE_BUILD } from '../lib/config';
 import {
+  LOOK_CHANGE_EVENT,
   applyPalette,
   applyReducedMotion,
   applyTextScale,
@@ -77,14 +78,14 @@ const HASH_SECTIONS: Record<string, SettingsSection> = { store: 'shopping', budg
 
 const THEME_CARDS: { value: ThemeChoice; title: string; subtitle: string; preview: 'system' | 'light' | 'dark' }[] = [
   { value: 'system', title: 'Как в системе', subtitle: 'Подстраивается под устройство', preview: 'system' },
-  { value: 'light', title: 'Светлая', subtitle: 'Льняной крем, шалфей и манго', preview: 'light' },
-  { value: 'dark', title: 'Тёмная', subtitle: 'Глубокий графит и манго', preview: 'dark' },
+  { value: 'light', title: 'Светлая', subtitle: 'Архивный пергамент, шалфей и шафран', preview: 'light' },
+  { value: 'dark', title: 'Тёмная', subtitle: 'Дымчатый антрацит, травяной зелёный и шафран', preview: 'dark' },
 ];
 
 const PALETTE_CARDS: { value: PaletteChoice; title: string; subtitle: string }[] = [
-  { value: 'sage', title: 'Шалфей и очаг', subtitle: 'Спокойная зелень и манго' },
-  { value: 'berry', title: 'Инжир и мёд', subtitle: 'Винно-сливовый и янтарный' },
-  { value: 'terracotta', title: 'Тоскана и олива', subtitle: 'Тёплая терракота и олива' },
+  { value: 'sage', title: 'Шалфей и очаг', subtitle: 'Пергамент, глубокий зелёный и шафран' },
+  { value: 'berry', title: 'Инжир и мёд', subtitle: 'Винно-сливовый инжир и тёплый янтарь' },
+  { value: 'terracotta', title: 'Тоскана и олива', subtitle: 'Печёная терракота и олива' },
 ];
 
 export default function SettingsPage() {
@@ -121,6 +122,17 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   refreshRef.current = refreshHousehold;
   const reportRef = useRef(reportError);
   reportRef.current = reportError;
+
+  useEffect(() => {
+    const syncLook = () => {
+      setTheme(storedTheme());
+      setPalette(storedPalette());
+      setTextScale(storedTextScale());
+      setReducedMotion(storedReducedMotion());
+    };
+    window.addEventListener(LOOK_CHANGE_EVENT, syncLook);
+    return () => window.removeEventListener(LOOK_CHANGE_EVENT, syncLook);
+  }, []);
 
   useEffect(() => {
     if (household && !settings) {
