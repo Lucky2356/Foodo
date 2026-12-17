@@ -1113,11 +1113,13 @@ test.describe('guest mode (static site, no server)', () => {
     await noHorizontalScroll(page);
   });
 
-  test('visual redesign: atelier layout, landing flow, about metrics, studio rail, BJU cockpit & recipes cover tags work on mobile & desktop', async ({ page }) => {
+  test('visual redesign: Midnight OLED Cockpit layout, Concentric HUD, cmdbar navigation & quick look controls work on mobile & desktop', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto('./');
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(9, 11, 14)');
     await expect(page.locator('.landing-stats .landing-stat-pill').first()).toBeVisible();
     await expect(page.locator('.landing-flow .landing-step')).toHaveCount(3);
+    await expect(page.locator('.landing-mockup .hud-ring-svg')).toBeVisible();
     await noHorizontalScroll(page);
 
     await page.goto('./#/about');
@@ -1131,7 +1133,7 @@ test.describe('guest mode (static site, no server)', () => {
 
     await page.goto('./#/settings/look');
     const paletteGroup = page.getByRole('group', { name: 'Выбор палитры' });
-    const berryBtn = paletteGroup.getByRole('button', { name: /^Инжир и мёд/ });
+    const berryBtn = paletteGroup.getByRole('button', { name: /^Малина и индиго/ });
     await berryBtn.click();
     await expect(berryBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'berry');
@@ -1145,21 +1147,25 @@ test.describe('guest mode (static site, no server)', () => {
 
     await page.goto('./#/');
     await expect(page.locator('.hero .hero-meal-row').first()).toBeVisible();
+    await expect(page.locator('.hero .hero-hud .hud-ring-svg')).toBeVisible();
     await expect(page.locator('.hero .hero-hud .bju-stack')).toBeVisible();
     await noHorizontalScroll(page);
 
     await page.goto('./#/menu');
     await noHorizontalScroll(page);
 
-    // Desktop studio rail 1-click palette & theme toggle syncs with html attrs and Settings
+    // Desktop floating top command bar 1-click palette & light/dark toggle syncs with html attrs and Settings
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('./#/settings/look');
-    const studio = page.locator('.sidebar-studio');
+    const cmdbar = page.locator('.cmdbar');
+    await expect(cmdbar).toBeVisible();
+    await expect(cmdbar.locator('.cmdbar-nav .cmd-pill').first()).toBeVisible();
+    const studio = cmdbar.locator('.studio-controls');
     await expect(studio).toBeVisible();
-    await studio.getByRole('button', { name: 'Палитра: Тоскана' }).click();
+    await studio.getByRole('button', { name: 'Палитра: Цитрус' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'terracotta');
-    await studio.getByRole('button', { name: /^Включить тёмную тему$/ }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await studio.getByRole('button', { name: /^Включить светлую тему$/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await noHorizontalScroll(page);
 
     const resetLook = page.getByRole('button', { name: 'Сбросить оформление' });
@@ -1167,6 +1173,7 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(resetLook).toHaveCount(0);
     await expect(page.locator('html')).not.toHaveAttribute('data-palette', /.+/);
     await expect(page.locator('html')).not.toHaveAttribute('data-text', /.+/);
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   });
 });
 
