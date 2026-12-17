@@ -7,6 +7,8 @@ import type { IconName } from './ui/icons';
 import { Banner, Empty, Loading, Toasts } from './ui/kit';
 import { usePwaInstall, usePwaUpdate } from './lib/pwa';
 import { APP_NAME, NATIVE_BUILD } from './lib/config';
+import { LOOK_CHANGE_EVENT, applyPalette, applyTheme, storedPalette, storedTheme } from './lib/theme';
+import type { PaletteChoice, ThemeChoice } from './lib/theme';
 
 const HomePage = lazy(() => import('./pages/HomePage'));
 const StartPage = lazy(() => import('./pages/StartPage'));
@@ -41,7 +43,13 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; mobile: b
   { to: '/articles', label: 'Статьи', icon: 'leaf', mobile: false, group: 'space' },
 ];
 
-function Brand() {
+const QUICK_PALETTES: { id: PaletteChoice; label: string; color: string }[] = [
+  { id: 'sage', label: 'Шалфей', color: '#147640' },
+  { id: 'berry', label: 'Инжир', color: '#7e2b58' },
+  { id: 'terracotta', label: 'Тоскана', color: '#b84418' },
+];
+
+function Brand({ showSub = false }: { showSub?: boolean }) {
   return (
     <NavLink to="/" className="brand" aria-label={`${APP_NAME} — на главную`}>
       <span className="brand-mark" aria-hidden="true">
@@ -50,7 +58,10 @@ function Brand() {
           <path d="M9 8c0-2 2-2 2-4M14 8c0-2 2-2 2-4" />
         </svg>
       </span>
-      {APP_NAME}
+      <span style={{ display: 'grid', lineHeight: 1.05 }}>
+        <span>{APP_NAME}</span>
+        {showSub && <span className="brand-sub">Кухня и меню</span>}
+      </span>
     </NavLink>
   );
 }
@@ -146,6 +157,13 @@ function Shell() {
   const { canInstall, install, dismiss } = usePwaInstall();
   const { pathname } = useLocation();
   const [showTop, setShowTop] = useState(false);
+  const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
+  const [palette, setPalette] = useState<PaletteChoice>(storedPalette);
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false,
+  );
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 420);
@@ -154,12 +172,29 @@ function Shell() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    const syncLook = () => {
+      setTheme(storedTheme());
+      setPalette(storedPalette());
+    };
+    window.addEventListener(LOOK_CHANGE_EVENT, syncLook);
+    const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const onMq = () => setSystemDark(Boolean(mq?.matches));
+    mq?.addEventListener('change', onMq);
+    return () => {
+      window.removeEventListener(LOOK_CHANGE_EVENT, syncLook);
+      mq?.removeEventListener('change', onMq);
+    };
+  }, []);
+
   // The questionnaire is a focused flow: no tab bar under its own Back / Next bar.
   const focus = pathname === '/start';
   const planNav = NAV.filter((n) => n.group === 'plan');
   const spaceNav = NAV.filter((n) => n.group === 'space');
+  const isDark = theme === 'dark' || (theme === 'system' && systemDark);
   return (
     <div className={`shell${focus ? ' focus-mode' : ''}`}>
+      <div className="scroll-progress" aria-hidden="true" />
       {/* With HashRouter «#main» is a route, so the link moves focus itself instead of navigating. */}
       <a
         className="skip-link"
@@ -172,7 +207,7 @@ function Shell() {
         Перейти к содержимому
       </a>
       <aside className="sidebar" aria-label="Основная навигация">
-        <Brand />
+        <Brand showSub />
         <div className="nav-section-label">Планирование</div>
         {planNav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} className="nav-link">
@@ -192,6 +227,31 @@ function Shell() {
           </NavLink>
         ))}
         <div className="sidebar-footer stack" style={{ ['--gap' as string]: '6px' }}>
+          <div className="sidebar-studio" aria-label="Быстрое оформление">
+            <button
+              type="button"
+              className="icon-btn small"
+              aria-label={isDark ? 'Включить светлую тему' : 'Включить тёмную тему'}
+              title={isDark ? 'Светлая тема' : 'Тёмная тема'}
+              onClick={() => applyTheme(isDark ? 'light' : 'dark')}
+            >
+              <Icon name={isDark ? 'sun' : 'moon'} size={17} />
+            </button>
+            <div className="sidebar-palette-dots" role="group" aria-label="Быстрый выбор палитры">
+              {QUICK_PALETTES.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="palette-mini-dot"
+                  style={{ background: p.color }}
+                  aria-label={`Палитра: ${p.label}`}
+                  aria-pressed={palette === p.id}
+                  title={p.label}
+                  onClick={() => applyPalette(p.id)}
+                />
+              ))}
+            </div>
+          </div>
           <NavLink to="/account" className="nav-link">
             <span className="nav-icon">
               <Icon name={user ? 'shield' : 'user'} />

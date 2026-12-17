@@ -24,6 +24,18 @@ const FEATURES: { icon: IconName; title: string; text: string }[] = [
   { icon: 'leaf', title: 'Витамины и ПП', text: 'Режим ПП и учёт витаминов влияют на подбор, а неполные данные помечены.' },
 ];
 
+const FLOW_STEPS: { num: string; title: string; text: string }[] = [
+  { num: '01', title: 'Анкета за 2 минуты', text: 'Возраст, цель, аллергии, предпочтения и техника на вашей кухне.' },
+  { num: '02', title: 'Меню и точный КБЖУ', text: 'Свои порции для каждого члена семьи, баланс нутриентов и замены в один тап.' },
+  { num: '03', title: 'Список покупок', text: 'По отделам магазина с учётом того, что уже есть дома и реального бюджета.' },
+];
+
+const MOCKUP_MEALS: { slot: string; name: string }[] = [
+  { slot: 'Завтрак', name: 'Овсянка с ягодами и орехами' },
+  { slot: 'Обед', name: 'Борщ с говядиной и зеленью' },
+  { slot: 'Ужин', name: 'Индейка с гречкой и овощами' },
+];
+
 /** A few dishes with real photos from each main category, in a stable order. */
 function showcase(recipes: Recipe[], perCategory: number): Recipe[] {
   const out: Recipe[] = [];
@@ -41,43 +53,79 @@ function Landing() {
   return (
     <div className="stack" style={{ ['--gap' as string]: '22px' }}>
       <section className="landing-hero fade-in">
-        <div className="landing-art" aria-hidden="true">
-          <Illustration name="cooking" />
-        </div>
-        <span className="badge green" style={{ marginBottom: 16 }}>
-          <Icon name="sparkle" size={14} /> Бесплатно, без регистрации
-        </span>
-        <h1>Что готовить, сколько и что купить</h1>
-        <p className="lead">
-          {APP_NAME} составит меню на неделю для всей семьи, посчитает порции и КБЖУ и соберёт список покупок с учётом того, что есть дома.
-        </p>
-        <div className="row wrap hero-actions" style={{ marginTop: 26 }}>
-          <Link to="/start" className="btn primary big">
-            Составить меню бесплатно
-            <Icon name="chevron" size={18} />
-          </Link>
-          <Link to="/recipes" className="btn ghost big">
-            Смотреть рецепты
-          </Link>
-        </div>
-        <div className="landing-stats" aria-label="Особенности сервиса">
-          {publicCount > 0 && (
-            <span className="landing-stat-pill">
-              <Icon name="book" size={14} /> {num(publicCount)} {plural(publicCount, 'рецепт', 'рецепта', 'рецептов')}
+        <div className="landing-hero-grid">
+          <div style={{ minWidth: 0 }}>
+            <span className="badge green" style={{ marginBottom: 16 }}>
+              <Icon name="sparkle" size={14} /> Бесплатно, без регистрации
             </span>
-          )}
-          <span className="landing-stat-pill">
-            <Icon name="calendar" size={14} /> Меню на 1–35 дней
-          </span>
-          <span className="landing-stat-pill">
-            <Icon name="shield" size={14} /> Offline-first · без рекламы
-          </span>
+            <h1>Что готовить, сколько и что купить</h1>
+            <p className="lead">
+              {APP_NAME} составит меню на неделю для всей семьи, посчитает порции и КБЖУ и соберёт список покупок с учётом того, что есть дома.
+            </p>
+            <div className="row wrap hero-actions" style={{ marginTop: 24 }}>
+              <Link to="/start" className="btn primary big">
+                Составить меню бесплатно
+                <Icon name="chevron" size={18} />
+              </Link>
+              <Link to="/recipes" className="btn ghost big">
+                Смотреть рецепты
+              </Link>
+            </div>
+            <div className="landing-stats" aria-label="Особенности сервиса">
+              {publicCount > 0 && (
+                <span className="landing-stat-pill">
+                  <Icon name="book" size={14} /> {num(publicCount)} {plural(publicCount, 'рецепт', 'рецепта', 'рецептов')}
+                </span>
+              )}
+              <span className="landing-stat-pill">
+                <Icon name="calendar" size={14} /> Меню на 1–35 дней
+              </span>
+              <span className="landing-stat-pill">
+                <Icon name="shield" size={14} /> Offline-first · без рекламы
+              </span>
+            </div>
+            <p className="muted small" style={{ marginTop: 16 }}>
+              Короткая анкета: семья, цель, запреты и вкусы — и меню готово. Данные остаются на этом устройстве{STATIC_BUILD ? '' : ', аккаунт — по желанию'}.{' '}
+              <Link to="/account">Восстановить из резервной копии</Link>.
+            </p>
+          </div>
+          <div className="landing-mockup" aria-hidden="true">
+            <div className="landing-art">
+              <Illustration name="cooking" />
+            </div>
+            <div className="row between wrap" style={{ ['--gap' as string]: '6px', marginBottom: 10 }}>
+              <span className="eyebrow">Пример дня · Семья (3)</span>
+              <span className="badge">≈ 2 050 ккал</span>
+            </div>
+            <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+              {MOCKUP_MEALS.map((m) => (
+                <div key={m.slot} className="row" style={{ ['--gap' as string]: '10px', alignItems: 'center' }}>
+                  <span className="badge" style={{ minWidth: 74, justifyContent: 'center' }}>
+                    {m.slot}
+                  </span>
+                  <span className="small" style={{ fontWeight: 600 }}>
+                    {m.name}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="muted tiny" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              Список покупок: 14 позиций по отделам · минус остатки дома
+            </div>
+          </div>
         </div>
-        <p className="muted small" style={{ marginTop: 16 }}>
-          Короткая анкета: семья, цель, запреты и вкусы — и меню готово. Данные остаются на этом устройстве{STATIC_BUILD ? '' : ', аккаунт — по желанию'}.{' '}
-          <Link to="/account">Восстановить из резервной копии</Link>.
-        </p>
       </section>
+
+      <section className="landing-flow" aria-label="Как это работает">
+        {FLOW_STEPS.map((st) => (
+          <div key={st.num} className="landing-step">
+            <span className="landing-step-num">{st.num}</span>
+            <h3>{st.title}</h3>
+            <p className="muted small">{st.text}</p>
+          </div>
+        ))}
+      </section>
+
       {dishes.length > 0 && (
         <section className="stack" style={{ ['--gap' as string]: '12px' }} aria-label="Блюда из каталога">
           <div className="row between">
@@ -107,7 +155,7 @@ function Landing() {
           </div>
         ))}
       </section>
-      <section className="card soft">
+      <section className="card soft landing-manifesto">
         <h2 style={{ marginBottom: 10 }}>Честно о данных</h2>
         <p className="muted">
           Пищевая ценность большинства продуктов — из открытых государственных баз (USDA и шведской Livsmedelsverket), остальное — оценки, они помечены в карточках. Если данных нет, мы пишем «нет данных», а не ноль. {APP_NAME} не
@@ -286,6 +334,7 @@ function Dashboard() {
   };
   const day = memberToday(report, activeMember.id, date);
   const dayShare = day ? macroEnergyShare(day.totals.protein.value, day.totals.fat.value, day.totals.carbs.value) : null;
+  const kcalPct = day?.energy_target ? Math.min(100, Math.round((day.totals.kcal.value / day.energy_target) * 100)) : null;
   const cookToday = record ? (cookingPlan(record.menu, record.cooked_batches).find((d) => d.date === today)?.tasks.filter((t) => !t.cooked).length ?? 0) : 0;
 
   const pantryItems = pantry.data ?? [];
@@ -339,18 +388,88 @@ function Dashboard() {
       )}
       <div className="bento">
         <div className="card hero span-4">
-          <div className="row between" style={{ alignItems: 'flex-start' }}>
-            <div>
+          <div className="hero-cockpit">
+            <div style={{ minWidth: 0 }}>
               <div className="muted small">{menu ? (inRange ? 'Сегодня в меню' : ended ? 'Первый день прошлого меню' : 'Первый день меню') : 'Меню ещё нет'}</div>
               <h2 style={{ marginTop: 6 }}>{menu ? dishCount(meals.reduce((s, m) => s + m.items.length, 0)) : canWrite ? 'Составим за пару секунд' : 'Меню ещё не составлено'}</h2>
+              {loading ? null : menu ? (
+                <div className="stack" style={{ marginTop: 14, ['--gap' as string]: '10px' }}>
+                  {meals.map((meal) => {
+                    const forActive = meal.items.filter((i) => i.portions[activeMember.id] !== undefined);
+                    const visible = forActive.length > 0 ? forActive : meal.items;
+                    const firstItem = visible[0];
+                    const r = firstItem ? recipeOf(firstItem.batch_id) : undefined;
+                    const cooked = firstItem ? cookedSet.has(firstItem.batch_id) : false;
+                    const extraItems = visible.slice(1);
+                    return (
+                      <div key={meal.slot} className="row hero-meal-row" style={{ alignItems: 'baseline' }}>
+                        <span className="badge" style={{ background: 'color-mix(in oklab, var(--hero-ink) 16%, transparent)', color: 'var(--hero-ink)', minWidth: 78, justifyContent: 'center' }}>
+                          {SLOT_NAMES[meal.slot]}
+                        </span>
+                        <div className="grow stack" style={{ ['--gap' as string]: '4px' }}>
+                          <div className="row between" style={{ ['--gap' as string]: '8px' }}>
+                            <span className="row wrap" style={{ ['--gap' as string]: '6px', minWidth: 0 }}>
+                              <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
+                                {r ? r.name : 'нет подходящего блюда'}
+                              </Link>
+                              {cooked && (
+                                <span className="badge green tiny" style={{ padding: '2px 7px' }}>
+                                  <Icon name="check" size={12} /> готово
+                                </span>
+                              )}
+                            </span>
+                            {r && (
+                              <Link
+                                to={`/recipes/${r.id}?cook=1`}
+                                className="hero-cook-link"
+                                aria-label={`Готовить: ${r.name}`}
+                                title="Режим готовки"
+                              >
+                                <Icon name="play" size={14} />
+                              </Link>
+                            )}
+                          </div>
+                          {extraItems.map((it) => {
+                            const er = recipeOf(it.batch_id);
+                            if (!er) return null;
+                            return (
+                              <Link key={it.id} to={`/recipes/${er.id}`} className="small" style={{ color: 'inherit', textDecoration: 'none', opacity: 0.9 }}>
+                                + {er.name}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : canWrite ? (
+                <Link to="/start" className="btn big" style={{ marginTop: 18, ['--btn-bg' as string]: 'var(--hero-ink)', ['--btn-ink' as string]: 'var(--hero-btn-ink)' }}>
+                  Составить меню
+                </Link>
+              ) : null}
             </div>
             {day && (
-              <div style={{ textAlign: 'right' }}>
+              <div className="hero-hud">
                 <div className="muted small">{activeMember.name}</div>
-                <div style={{ fontSize: 26, fontWeight: 750 }}>{kcal(day.totals.kcal.value)}</div>
+                <div className="hero-kcal">{kcal(day.totals.kcal.value)}</div>
                 {day.energy_target && (
-                  <div className="muted tiny">
-                    цель {num(day.energy_target)} ккал · {Math.round((day.totals.kcal.value / day.energy_target) * 100)}%
+                  <>
+                    <div className="muted tiny">
+                      цель {num(day.energy_target)} ккал · {Math.round((day.totals.kcal.value / day.energy_target) * 100)}%
+                    </div>
+                    {kcalPct !== null && (
+                      <div className="hero-progress" aria-hidden="true">
+                        <span style={{ width: `${kcalPct}%` }} />
+                      </div>
+                    )}
+                  </>
+                )}
+                {dayShare && (
+                  <div className="bju-stack" aria-hidden="true">
+                    <span className="bju-p" style={{ flex: dayShare.proteinPct || 1 }} />
+                    <span className="bju-f" style={{ flex: dayShare.fatPct || 1 }} />
+                    <span className="bju-c" style={{ flex: dayShare.carbsPct || 1 }} />
                   </div>
                 )}
                 <div className="muted tiny">
@@ -364,65 +483,9 @@ function Dashboard() {
               </div>
             )}
           </div>
-          {loading ? null : menu ? (
-            <div className="stack" style={{ marginTop: 16, ['--gap' as string]: '10px' }}>
-              {meals.map((meal) => {
-                const forActive = meal.items.filter((i) => i.portions[activeMember.id] !== undefined);
-                const visible = forActive.length > 0 ? forActive : meal.items;
-                const firstItem = visible[0];
-                const r = firstItem ? recipeOf(firstItem.batch_id) : undefined;
-                const cooked = firstItem ? cookedSet.has(firstItem.batch_id) : false;
-                const extraItems = visible.slice(1);
-                return (
-                  <div key={meal.slot} className="row hero-meal-row" style={{ alignItems: 'baseline' }}>
-                    <span className="badge" style={{ background: 'color-mix(in oklab, var(--hero-ink) 16%, transparent)', color: 'var(--hero-ink)', minWidth: 78, justifyContent: 'center' }}>
-                      {SLOT_NAMES[meal.slot]}
-                    </span>
-                    <div className="grow stack" style={{ ['--gap' as string]: '4px' }}>
-                      <div className="row between" style={{ ['--gap' as string]: '8px' }}>
-                        <span className="row wrap" style={{ ['--gap' as string]: '6px', minWidth: 0 }}>
-                          <Link to={r ? `/recipes/${r.id}` : '/menu'} style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>
-                            {r ? r.name : 'нет подходящего блюда'}
-                          </Link>
-                          {cooked && (
-                            <span className="badge green tiny" style={{ padding: '2px 7px' }}>
-                              <Icon name="check" size={12} /> готово
-                            </span>
-                          )}
-                        </span>
-                        {r && (
-                          <Link
-                            to={`/recipes/${r.id}?cook=1`}
-                            className="hero-cook-link"
-                            aria-label={`Готовить: ${r.name}`}
-                            title="Режим готовки"
-                          >
-                            <Icon name="play" size={14} />
-                          </Link>
-                        )}
-                      </div>
-                      {extraItems.map((it) => {
-                        const er = recipeOf(it.batch_id);
-                        if (!er) return null;
-                        return (
-                          <Link key={it.id} to={`/recipes/${er.id}`} className="small" style={{ color: 'inherit', textDecoration: 'none', opacity: 0.9 }}>
-                            + {er.name}
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : canWrite ? (
-            <Link to="/start" className="btn big" style={{ marginTop: 18, ['--btn-bg' as string]: 'var(--hero-ink)', ['--btn-ink' as string]: 'var(--hero-btn-ink)' }}>
-              Составить меню
-            </Link>
-          ) : null}
         </div>
         <WaterQuick member={activeMember} canWrite={canWrite} />
-        <Link to="/shopping" className="card card-link span-2">
+        <Link to="/shopping" className="card card-link bento-shortcut span-2">
           <div className="feature" style={{ padding: 0 }}>
             <div className="ficon">
               <Icon name="cart" />
@@ -437,7 +500,7 @@ function Dashboard() {
             </p>
           </div>
         </Link>
-        <Link to="/pantry" className="card card-link span-2">
+        <Link to="/pantry" className="card card-link bento-shortcut span-2">
           <div className="feature" style={{ padding: 0 }}>
             <div className="ficon">
               <Icon name="box" />
@@ -454,7 +517,7 @@ function Dashboard() {
             </p>
           </div>
         </Link>
-        <Link to="/cooking" className="card card-link span-2">
+        <Link to="/cooking" className="card card-link bento-shortcut span-2">
           <div className="feature" style={{ padding: 0 }}>
             <div className="ficon">
               <Icon name="chef" />
