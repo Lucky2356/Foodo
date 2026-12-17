@@ -6,7 +6,7 @@ import type { CookingMethod, Recipe, RecipeUnit } from '../engine';
 import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
-import { Banner, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
+import { Banner, Chip, Empty, Loading, RecipeCover, Segmented, Sheet, Stepper } from '../ui/kit';
 import { extractStepMinutes, formatCountdown } from '../lib/cooking';
 import { deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { macroEnergyShare, minutes, newId, num, plural } from '../lib/format';
@@ -123,6 +123,11 @@ export default function RecipePage() {
   const verifiedSources = [...new Set(ingredientProducts.map(sourceOf).filter((x) => x?.verified).map((x) => x?.name))];
   const estimated = estimatedNames.length > 0;
   const pantryItems = pantry.data ?? [];
+  const ingredientMatches = recipe.ingredients.map((ing) =>
+    ingredientPantryMatch(catalog.products[ing.product], ing.qty * scale, ing.unit, pantryItems, today),
+  );
+  const readyAtHomeIndices = ingredientMatches.flatMap((m, i) => (m.status === 'enough' ? [i] : []));
+  const unmarkedAtHome = readyAtHomeIndices.filter((i) => !checkedIngs.includes(i));
 
   const scaledIngredients: CookIngredientItem[] = recipe.ingredients.map((ing, i) => {
     const product = catalog.products[ing.product];
@@ -397,7 +402,7 @@ export default function RecipePage() {
               const shown = product ? convertQuantity(product, ing.qty * scale, ing.unit, unit) : null;
               const value = shown ?? { qty: ing.qty * scale, unit: ing.unit, approximate: false };
               const allOptions = [...new Set([ing.unit, ...options])];
-              const match = ingredientPantryMatch(product, ing.qty * scale, ing.unit, pantryItems, today);
+              const match = ingredientMatches[i]!;
               const done = checkedIngs.includes(i);
               return (
                 <li key={i} className={`ing-check-row${done ? ' done' : ''}`}>
@@ -442,6 +447,15 @@ export default function RecipePage() {
               <button type="button" className="btn ghost small" onClick={() => void copyIngredients()}>
                 <Icon name="copy" size={16} /> Скопировать
               </button>
+              {unmarkedAtHome.length > 0 && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => setCheckedIngs((prev) => [...new Set([...prev, ...readyAtHomeIndices])])}
+                >
+                  Отметить что дома ({unmarkedAtHome.length})
+                </button>
+              )}
               {canWrite && currentMenu && (
                 missingLines.length > 0 ? (
                   <button type="button" className="btn small" disabled={addingMissing} onClick={() => void addMissingToShopping()}>
@@ -875,20 +889,47 @@ function CookMode({
 function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
   const { gateway, household, reportError, toast, bump } = useApp();
   const { record, loading, error } = useCurrentMenu();
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
   const members = useMemo(() => household?.members ?? [], [household?.members]);
-  const [target, setTarget] = useState<{ date: string; slot: string } | null>(null);
-  const [who, setWho] = useState<string[]>(members.map((m) => m.id));
+  const dates = useMemo(() => [...new Set(record?.menu.meals.map((m) => m.date) ?? [])], [record?.menu.meals]);
+  const allSlots = useMemo(() => record?.menu.slots ?? [], [record?.menu.slots]);
+  const matchingSlots = useMemo(() => allSlots.filter((s) => recipe.meal_types.includes(s)), [allSlots, recipe.meal_types]);
+  const slotOptions = matchingSlots.length > 0 ? matchingSlots : allSlots;
+
+  const [date, setDate] = useState<string>('');
+  const [slot, setSlot] = useState<string>('');
+  const [week, setWeek] = useState<number | null>(null);
+  const [who, setWho] = useState<string[]>(() => members.map((m) => m.id));
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     if (who.length === 0 && members.length > 0) setWho(members.map((m) => m.id));
   }, [members, who.length]);
-  const slots = record?.menu.slots.filter((s) => recipe.meal_types.includes(s)) ?? [];
-  const dates = [...new Set(record?.menu.meals.map((m) => m.date) ?? [])];
+
+  const effectiveDate = date && dates.includes(date) ? date : dates.includes(today) ? today : (dates[0] ?? '');
+  const effectiveSlot = slot && slotOptions.includes(slot) ? slot : (slotOptions[0] ?? '');
+  const weekCount = Math.ceil(dates.length / 7);
+  const defaultWeek = Math.max(0, Math.floor(Math.max(0, dates.indexOf(effectiveDate)) / 7));
+  const effectiveWeek = week !== null && week < weekCount ? week : defaultWeek;
+  const visibleDates = dates.length > 7 ? dates.slice(effectiveWeek * 7, effectiveWeek * 7 + 7) : dates;
+
+  const slotDishes = useMemo(() => {
+    if (!record || !effectiveDate || !effectiveSlot) return [];
+    const meal = record.menu.meals.find((m) => m.date === effectiveDate && m.slot === effectiveSlot);
+    if (!meal) return [];
+    return meal.items
+      .map((item) => {
+        const batch = record.menu.batches.find((b) => b.id === item.batch_id);
+        return batch ? (record.menu.snapshot.recipes[batch.recipe_id]?.name ?? batch.recipe_id) : null;
+      })
+      .filter((x): x is string => Boolean(x));
+  }, [record, effectiveDate, effectiveSlot]);
+
   const add = async () => {
-    if (!record || !target || busy) return;
+    if (!record || !effectiveDate || !effectiveSlot || busy) return;
     setBusy(true);
     try {
-      await gateway.applyOp(record.id, { op: 'add', date: target.date, slot: target.slot, recipe_id: recipe.id, member_ids: who }, record.revision);
+      await gateway.applyOp(record.id, { op: 'add', date: effectiveDate, slot: effectiveSlot, recipe_id: recipe.id, member_ids: who }, record.revision);
       toast(`«${recipe.name}» добавлено в меню`, { tone: 'success' });
       bump();
       onClose();
@@ -905,7 +946,7 @@ function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => vo
       title="Добавить в меню"
       footer={
         loading ? undefined : record ? (
-          <button className="btn primary" disabled={busy || !target || who.length === 0} onClick={() => void add()}>
+          <button className="btn primary" disabled={busy || !effectiveDate || !effectiveSlot || who.length === 0} onClick={() => void add()}>
             {busy ? 'Добавляем…' : 'Добавить'}
           </button>
         ) : (
@@ -925,22 +966,48 @@ function AddToMenuSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => vo
         <p className="muted">Меню ещё нет. Составьте его — тогда это блюдо можно будет добавить в любой день.</p>
       ) : (
         <div className="stack">
-          <div className="chips">
-            {dates.flatMap((d) =>
-              (slots.length ? slots : record.menu.slots).map((s) => (
-                <button key={`${d}-${s}`} className="chip" aria-pressed={target?.date === d && target.slot === s} onClick={() => setTarget({ date: d, slot: s })}>
-                  {humanDate(d).split(',')[0]} {Number(d.slice(8))} · {SLOT_NAMES[s]}
-                </button>
-              )),
+          <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+            <span className="label">День</span>
+            {weekCount > 1 && (
+              <div className="chips" role="group" aria-label="Неделя">
+                {Array.from({ length: weekCount }, (_, i) => (
+                  <button key={i} type="button" className="chip small" aria-pressed={effectiveWeek === i} onClick={() => setWeek(i)}>
+                    Неделя {i + 1}
+                  </button>
+                ))}
+              </div>
             )}
+            <div className="chips">
+              {visibleDates.map((d) => (
+                <Chip key={d} on={effectiveDate === d} onClick={() => setDate(d)}>
+                  {humanDate(d, today)}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+            <span className="label">Приём пищи</span>
+            <div className="chips">
+              {slotOptions.map((s) => (
+                <Chip key={s} on={effectiveSlot === s} onClick={() => setSlot(s)}>
+                  {SLOT_NAMES[s] ?? s}
+                </Chip>
+              ))}
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>
+              {slotDishes.length > 0 ? `Уже в приёме: ${slotDishes.join(', ')}` : 'Сейчас приём пустой'}
+            </p>
           </div>
           {members.length > 1 && (
-            <div className="chips">
-              {members.map((m) => (
-                <button key={m.id} className="chip" aria-pressed={who.includes(m.id)} onClick={() => setWho((w) => (w.includes(m.id) ? w.filter((x) => x !== m.id) : [...w, m.id]))}>
-                  {m.name}
-                </button>
-              ))}
+            <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+              <span className="label">Для кого</span>
+              <div className="chips">
+                {members.map((m) => (
+                  <button key={m.id} type="button" className="chip" aria-pressed={who.includes(m.id)} onClick={() => setWho((w) => (w.includes(m.id) ? w.filter((x) => x !== m.id) : [...w, m.id]))}>
+                    {m.name}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <p className="muted small">Блюдо проверяется по запретам, технике и уровню готовки — неподходящее не добавится.</p>

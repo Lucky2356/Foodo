@@ -635,6 +635,7 @@ function StoreSection() {
         chainId={household?.store_chain_id ?? null}
         onCity={(c) => save({ city_id: c.id }, `Город: ${c.name}`)}
         onChain={(ch) => save({ store_chain_id: ch?.id ?? null }, ch ? `Магазин: ${ch.name}` : 'Любой магазин')}
+        onClear={() => save({ city_id: null, store_chain_id: null }, 'Город сброшен')}
       />
       <PriceSources />
       {user && (

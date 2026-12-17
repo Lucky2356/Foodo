@@ -6,6 +6,7 @@ import { Icon } from '../ui/icons';
 import { Banner, Chip, Empty, ErrorBox, Loading, PageHead, Sheet } from '../ui/kit';
 import { addDaysIso, dateRange, dayMonth, deviceTimeZone, localDate } from '../lib/dates';
 import { plural } from '../lib/format';
+import { isMenuActive } from '../lib/menuAnalytics';
 import { normalizeSearch } from '../lib/shopping';
 
 function titleOf(m: MenuSummary): string {
@@ -18,6 +19,7 @@ export default function MenuHistoryPage() {
   const { data, loading, error, reload, setData } = useLoad(() => gateway.listMenus(), [gateway]);
   const [query, setQuery] = useState('');
   const [onlyFav, setOnlyFav] = useState(false);
+  const [onlyActive, setOnlyActive] = useState(false);
   const [sortBy, setSortBy] = useState<'recent' | 'days'>('recent');
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
@@ -27,10 +29,14 @@ export default function MenuHistoryPage() {
   const menus = useMemo(() => data ?? [], [data]);
   const q = normalizeSearch(query);
   const favCount = useMemo(() => menus.filter((m) => m.is_favorite).length, [menus]);
+  const activeCount = useMemo(() => menus.filter((m) => isMenuActive(m.start_date, m.days, today)).length, [menus, today]);
+  const hasActiveFilter = activeCount > 0 && activeCount < menus.length;
+  const effectiveOnlyActive = onlyActive && hasActiveFilter;
 
   const visibleMenus = useMemo(() => {
     const filtered = menus.filter((m) => {
       if (onlyFav && !m.is_favorite) return false;
+      if (effectiveOnlyActive && !isMenuActive(m.start_date, m.days, today)) return false;
       if (!q) return true;
       return normalizeSearch(titleOf(m)).includes(q);
     });
@@ -38,7 +44,7 @@ export default function MenuHistoryPage() {
       return [...filtered].sort((a, b) => b.days - a.days || b.updated_at.localeCompare(a.updated_at));
     }
     return filtered;
-  }, [menus, onlyFav, q, sortBy]);
+  }, [menus, onlyFav, effectiveOnlyActive, today, q, sortBy]);
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
@@ -195,6 +201,11 @@ export default function MenuHistoryPage() {
           <Chip on={onlyFav} onClick={() => setOnlyFav((v) => !v)}>
             Избранные ({favCount})
           </Chip>
+          {hasActiveFilter && (
+            <Chip on={effectiveOnlyActive} onClick={() => setOnlyActive((v) => !v)}>
+              Активные ({activeCount})
+            </Chip>
+          )}
           {menus.length > 1 && (
             <Chip on={sortBy === 'days'} onClick={() => setSortBy((s) => (s === 'recent' ? 'days' : 'recent'))}>
               Сначала длинные
@@ -215,6 +226,7 @@ export default function MenuHistoryPage() {
               onClick={() => {
                 setQuery('');
                 setOnlyFav(false);
+                setOnlyActive(false);
               }}
             >
               Сбросить фильтр

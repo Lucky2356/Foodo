@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Recipe } from '../engine';
-import { useApp } from '../state/app';
+import { useApp, useLoad } from '../state/app';
 import { useFullCatalog } from '../state/catalog';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import { Chip, Empty, PageHead } from '../ui/kit';
+import { deviceTimeZone, localDate } from '../lib/dates';
+import { recipePantryCoverage } from '../lib/recipePantry';
+import type { RecipePantryCoverage } from '../lib/recipePantry';
 import { CATEGORY_NAMES, matchesSearch, searchTokens, summarize } from '../lib/recipes';
 import { AddToMenuSheet, RecipeCard } from './RecipesPage';
 
-type FavSort = 'name' | 'time' | 'kcal';
+type FavSort = 'name' | 'time' | 'kcal' | 'pantry';
 
 export default function FavoritesPage() {
   const { favorites, canWrite, household, gateway, reportError, toast } = useApp();
@@ -17,16 +20,31 @@ export default function FavoritesPage() {
   // Own recipes can be favourites too, so look them up in the catalogue that includes them.
   const { catalog, custom } = useFullCatalog();
   const { record, setRecord } = useCurrentMenu();
+  const pantryLoad = useLoad(() => gateway.listPantry(), [gateway]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
   const [sort, setSort] = useState<FavSort>('name');
   const [addingRecipe, setAddingRecipe] = useState<Recipe | null>(null);
   const tokens = useMemo(() => searchTokens(query), [query]);
+  const today = localDate(household?.city?.timezone ?? deviceTimeZone());
+  const pantryItems = useMemo(() => pantryLoad.data ?? [], [pantryLoad.data]);
+  const hasPantry = pantryItems.length > 0;
 
   const favList = useMemo(
     () => [...favorites].map((id) => catalog.recipes[id]).filter((r): r is NonNullable<typeof r> => Boolean(r)),
     [favorites, catalog],
   );
+
+  const coverageById = useMemo(() => {
+    const map = new Map<string, RecipePantryCoverage>();
+    if (!hasPantry) return map;
+    for (const r of [...favList, ...custom]) {
+      if (!map.has(r.id)) {
+        map.set(r.id, recipePantryCoverage(r, catalog, pantryItems, today));
+      }
+    }
+    return map;
+  }, [hasPantry, favList, custom, catalog, pantryItems, today]);
 
   const categories = useMemo(
     () => [...new Set([...favList, ...custom].map((r) => r.category))],
@@ -42,13 +60,21 @@ export default function FavoritesPage() {
     const cmp = (a: Recipe, b: Recipe) => {
       if (sort === 'time') return summarize(catalog, a).totalMin - summarize(catalog, b).totalMin || a.name.localeCompare(b.name, 'ru');
       if (sort === 'kcal') return summarize(catalog, a).perServing.kcal.value - summarize(catalog, b).perServing.kcal.value;
+      if (sort === 'pantry') {
+        const ca = coverageById.get(a.id);
+        const cb = coverageById.get(b.id);
+        const diffRatio = (cb?.ratio ?? 0) - (ca?.ratio ?? 0);
+        if (Math.abs(diffRatio) > 1e-6) return diffRatio;
+        const diffMatched = (cb?.partialOrMatched ?? 0) - (ca?.partialOrMatched ?? 0);
+        if (diffMatched !== 0) return diffMatched;
+      }
       return a.name.localeCompare(b.name, 'ru');
     };
     return {
       visibleFavs: favList.filter(matches).sort(cmp),
       visibleCustom: custom.filter(matches).sort(cmp),
     };
-  }, [favList, custom, category, tokens, sort, catalog]);
+  }, [favList, custom, category, tokens, sort, catalog, coverageById]);
 
   const visiblePool = useMemo(() => {
     const seen = new Set<string>();
@@ -140,13 +166,14 @@ export default function FavoritesPage() {
               <select
                 className="input"
                 aria-label="Сортировка избранного"
-                value={sort}
+                value={hasPantry || sort !== 'pantry' ? sort : 'name'}
                 onChange={(e) => setSort(e.target.value as FavSort)}
                 style={{ width: 'auto', minHeight: 36, padding: '6px 10px', fontSize: 14 }}
               >
                 <option value="name">По названию</option>
                 <option value="time">Быстрые сначала</option>
                 <option value="kcal">Лёгкие сначала</option>
+                {hasPantry && <option value="pantry">Больше есть дома</option>}
               </select>
             </div>
           )}
@@ -181,6 +208,7 @@ export default function FavoritesPage() {
             <RecipeCard
               key={r.id}
               recipe={r}
+              pantryCoverage={hasPantry ? coverageById.get(r.id) : undefined}
               onAddToMenu={canWrite && record ? (rec) => setAddingRecipe(rec) : undefined}
             />
           ))}
@@ -206,6 +234,7 @@ export default function FavoritesPage() {
               <RecipeCard
                 key={r.id}
                 recipe={r}
+                pantryCoverage={hasPantry ? coverageById.get(r.id) : undefined}
                 onAddToMenu={canWrite && record ? (rec) => setAddingRecipe(rec) : undefined}
               />
             ))}
