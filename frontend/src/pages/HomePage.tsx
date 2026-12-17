@@ -6,7 +6,7 @@ import { useApp, useLoad } from '../state/app';
 import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { Banner, Chip, Loading, RecipeCover } from '../ui/kit';
+import { Banner, Chip, Loading, RecipeCover, photoUrl } from '../ui/kit';
 import { APP_NAME, STATIC_BUILD } from '../lib/config';
 import { addDaysIso, dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { kcal, macroEnergyShare, minutes, num, plural, rub } from '../lib/format';
@@ -49,26 +49,26 @@ function ConcentricNutritionRing({
   carbsPct: number;
 }) {
   const rings = [
-    { r: 48, color: 'var(--macro-p)', fill: Math.min(92, Math.max(18, proteinPct * 2.2)) },
-    { r: 38, color: 'var(--macro-f)', fill: Math.min(92, Math.max(18, fatPct * 2.2)) },
-    { r: 28, color: 'var(--macro-c)', fill: Math.min(92, Math.max(18, carbsPct * 1.65)) },
+    { r: 56, color: 'var(--macro-p)', fill: Math.min(92, Math.max(18, proteinPct * 2.2)) },
+    { r: 47, color: 'var(--macro-f)', fill: Math.min(92, Math.max(18, fatPct * 2.2)) },
+    { r: 38, color: 'var(--macro-c)', fill: Math.min(92, Math.max(18, carbsPct * 1.65)) },
   ];
   return (
     <div className="hud-ring-wrap">
-      <svg className="hud-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+      <svg className="hud-ring-svg" viewBox="0 0 132 132" aria-hidden="true">
         {rings.map((ring) => {
           const circ = 2 * Math.PI * ring.r;
           const arc = (ring.fill / 100) * circ;
           return (
             <g key={ring.r}>
-              <circle cx="60" cy="60" r={ring.r} fill="none" stroke="rgb(255 255 255 / 12%)" strokeWidth="7" />
+              <circle cx="66" cy="66" r={ring.r} fill="none" stroke="rgb(255 255 255 / 12%)" strokeWidth="6" />
               <circle
-                cx="60"
-                cy="60"
+                cx="66"
+                cy="66"
                 r={ring.r}
                 fill="none"
                 stroke={ring.color}
-                strokeWidth="7"
+                strokeWidth="6"
                 strokeLinecap="round"
                 strokeDasharray={`${arc} ${circ}`}
               />
@@ -77,8 +77,13 @@ function ConcentricNutritionRing({
         })}
       </svg>
       <div className="hud-ring-center">
-        <div className="hero-kcal">{kcal(kcalValue)}</div>
-        {targetKcal !== null && <div className="muted tiny num">цель {num(targetKcal)}</div>}
+        <div className="hero-kcal num">{num(Math.round(kcalValue))}</div>
+        <div className="muted tiny" style={{ lineHeight: 1.05 }}>ккал</div>
+        {targetKcal !== null && (
+          <div className="muted tiny num" style={{ fontSize: '0.6875rem', marginTop: 2 }}>
+            цель {num(targetKcal)}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -464,7 +469,7 @@ function Dashboard() {
         <div className="card hero hero-featured">
           {heroRecipe?.image?.url && (
             <>
-              <img className="hero-backdrop" src={heroRecipe.image.url} alt="" />
+              <img className="hero-backdrop" src={photoUrl(heroRecipe.image.url)} alt="" />
               <div className="hero-backdrop-scrim" aria-hidden="true" />
             </>
           )}
