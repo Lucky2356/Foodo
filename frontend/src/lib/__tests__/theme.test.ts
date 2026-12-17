@@ -79,7 +79,7 @@ describe('theme preferences', () => {
     expect(attrs.get('data-palette')).toBe('terracotta');
     expect(attrs.get('data-text')).toBe('large');
     expect(attrs.get('data-motion')).toBe('reduce');
-    expect(metas.map((m) => m.content)).toEqual(['#0b0e0c', '#0b0e0c']);
+    expect(metas.map((m) => m.content)).toEqual(['#0c0e0d', '#0c0e0d']);
 
     applyTheme('system');
     applyPalette('sage');
@@ -87,6 +87,6 @@ describe('theme preferences', () => {
     applyReducedMotion(false);
 
     expect(attrs.size).toBe(0);
-    expect(metas.map((m) => m.content)).toEqual(['#f8f5ec', '#0b0e0c']);
+    expect(metas.map((m) => m.content)).toEqual(['#f7f3ea', '#0c0e0d']);
   });
 });
