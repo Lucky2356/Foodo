@@ -569,8 +569,17 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.getByText(/Цена сохранена/)).toBeVisible();
     await noHorizontalScroll(page);
 
-    // Shopping missing-price filter toggle
+    // Shopping missing-price filter toggle (ensure at least one menu item has a price if the menu skipped potato)
     await page.goto('./#/shopping');
+    const inlinePriceBtn = page.getByRole('button', { name: 'Ввести цену' });
+    if ((await inlinePriceBtn.count()) > 0) {
+      await inlinePriceBtn.click();
+      const firstPriceDlg = page.getByRole('dialog');
+      await firstPriceDlg.getByLabel('Цена, ₽').fill('110');
+      const sz = firstPriceDlg.getByLabel(/Размер упаковки|Цена за/);
+      if (!(await sz.inputValue())) await sz.fill('1000');
+      await firstPriceDlg.getByRole('button', { name: 'Сохранить' }).click();
+    }
     const noPriceBtn = page.getByRole('button', { name: /^Без цены \(\d+\)$/ });
     await expect(noPriceBtn).toBeVisible();
     await noPriceBtn.click();
