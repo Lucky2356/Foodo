@@ -77,15 +77,15 @@ const SECTION_TABS: { id: SettingsSection; label: string }[] = [
 const HASH_SECTIONS: Record<string, SettingsSection> = { store: 'shopping', budget: 'shopping', prices: 'shopping', 'app-updates': 'app' };
 
 const THEME_CARDS: { value: ThemeChoice; title: string; subtitle: string; preview: 'system' | 'light' | 'dark' }[] = [
-  { value: 'system', title: 'Как в системе', subtitle: 'Подстраивается под устройство', preview: 'system' },
-  { value: 'light', title: 'Светлая', subtitle: 'Архивный пергамент, шалфей и шафран', preview: 'light' },
-  { value: 'dark', title: 'Тёмная', subtitle: 'Дымчатый антрацит, травяной зелёный и шафран', preview: 'dark' },
+  { value: 'system', title: 'Как в системе', subtitle: 'Тёмный OLED-кокпит по умолчанию', preview: 'system' },
+  { value: 'light', title: 'Светлая', subtitle: 'Дневной светлый интерфейс', preview: 'light' },
+  { value: 'dark', title: 'Тёмная', subtitle: 'Глубокий OLED-обсидиан #090b0e', preview: 'dark' },
 ];
 
 const PALETTE_CARDS: { value: PaletteChoice; title: string; subtitle: string }[] = [
-  { value: 'sage', title: 'Шалфей и очаг', subtitle: 'Пергамент, глубокий зелёный и шафран' },
-  { value: 'berry', title: 'Инжир и мёд', subtitle: 'Винно-сливовый инжир и тёплый янтарь' },
-  { value: 'terracotta', title: 'Тоскана и олива', subtitle: 'Печёная терракота и олива' },
+  { value: 'sage', title: 'Лайм и уголь', subtitle: 'Неоновый лайм, цитрус и малина' },
+  { value: 'berry', title: 'Малина и индиго', subtitle: 'Яркая ягода и неон' },
+  { value: 'terracotta', title: 'Цитрус и амбер', subtitle: 'Энергичный оранжевый и лайм' },
 ];
 
 export default function SettingsPage() {

@@ -30,26 +30,26 @@ const HabitsPage = lazy(() => import('./pages/HabitsPage'));
 // Android app only: updates come as signed APKs from GitHub Releases (the web build has no such code).
 const UpdateBanner = NATIVE_BUILD ? lazy(() => import('./native/UpdateBanner')) : null;
 
-const NAV: { to: string; label: string; icon: IconName; end?: boolean; mobile: boolean; group: 'plan' | 'space' }[] = [
-  { to: '/', label: 'Главная', icon: 'home', end: true, mobile: true, group: 'plan' },
-  { to: '/menu', label: 'Меню', icon: 'calendar', mobile: true, group: 'plan' },
-  { to: '/recipes', label: 'Рецепты', icon: 'book', mobile: true, group: 'plan' },
-  { to: '/shopping', label: 'Покупки', icon: 'cart', mobile: true, group: 'plan' },
-  { to: '/cooking', label: 'Готовка', icon: 'chef', mobile: false, group: 'plan' },
-  { to: '/profile', label: 'Профиль', icon: 'user', mobile: true, group: 'space' },
-  { to: '/pantry', label: 'Дома', icon: 'box', mobile: false, group: 'space' },
-  { to: '/habits', label: 'Вода и привычки', icon: 'drop', mobile: false, group: 'space' },
-  { to: '/favorites', label: 'Избранное', icon: 'heart', mobile: false, group: 'space' },
-  { to: '/articles', label: 'Статьи', icon: 'leaf', mobile: false, group: 'space' },
+const NAV: { to: string; label: string; icon: IconName; end?: boolean; mobile: boolean; cmd: 'main' | 'util'; utilText?: boolean }[] = [
+  { to: '/', label: 'Главная', icon: 'home', end: true, mobile: true, cmd: 'main' },
+  { to: '/menu', label: 'Меню', icon: 'calendar', mobile: true, cmd: 'main' },
+  { to: '/recipes', label: 'Рецепты', icon: 'book', mobile: true, cmd: 'main' },
+  { to: '/shopping', label: 'Покупки', icon: 'cart', mobile: true, cmd: 'main' },
+  { to: '/cooking', label: 'Готовка', icon: 'chef', mobile: false, cmd: 'main' },
+  { to: '/pantry', label: 'Дома', icon: 'box', mobile: false, cmd: 'main' },
+  { to: '/habits', label: 'Вода и привычки', icon: 'drop', mobile: false, cmd: 'util' },
+  { to: '/favorites', label: 'Избранное', icon: 'heart', mobile: false, cmd: 'util' },
+  { to: '/articles', label: 'Статьи', icon: 'leaf', mobile: false, cmd: 'util' },
+  { to: '/profile', label: 'Профиль', icon: 'user', mobile: true, cmd: 'util', utilText: true },
 ];
 
 const QUICK_PALETTES: { id: PaletteChoice; label: string; color: string }[] = [
-  { id: 'sage', label: 'Шалфей', color: '#147640' },
-  { id: 'berry', label: 'Инжир', color: '#7e2b58' },
-  { id: 'terracotta', label: 'Тоскана', color: '#b84418' },
+  { id: 'sage', label: 'Лайм', color: '#22c55e' },
+  { id: 'berry', label: 'Малина', color: '#ec4899' },
+  { id: 'terracotta', label: 'Цитрус', color: '#f97316' },
 ];
 
-function Brand({ showSub = false }: { showSub?: boolean }) {
+function Brand({ showDot = false }: { showDot?: boolean }) {
   return (
     <NavLink to="/" className="brand" aria-label={`${APP_NAME} — на главную`}>
       <span className="brand-mark" aria-hidden="true">
@@ -58,9 +58,9 @@ function Brand({ showSub = false }: { showSub?: boolean }) {
           <path d="M9 8c0-2 2-2 2-4M14 8c0-2 2-2 2-4" />
         </svg>
       </span>
-      <span style={{ display: 'grid', lineHeight: 1.05 }}>
+      <span className="row" style={{ ['--gap' as string]: '7px' }}>
         <span>{APP_NAME}</span>
-        {showSub && <span className="brand-sub">Кухня и меню</span>}
+        {showDot && <span className="brand-dot" aria-hidden="true" />}
       </span>
     </NavLink>
   );
@@ -159,11 +159,6 @@ function Shell() {
   const [showTop, setShowTop] = useState(false);
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
   const [palette, setPalette] = useState<PaletteChoice>(storedPalette);
-  const [systemDark, setSystemDark] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false,
-  );
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 420);
@@ -178,20 +173,18 @@ function Shell() {
       setPalette(storedPalette());
     };
     window.addEventListener(LOOK_CHANGE_EVENT, syncLook);
-    const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-    const onMq = () => setSystemDark(Boolean(mq?.matches));
-    mq?.addEventListener('change', onMq);
     return () => {
       window.removeEventListener(LOOK_CHANGE_EVENT, syncLook);
-      mq?.removeEventListener('change', onMq);
     };
   }, []);
 
   // The questionnaire is a focused flow: no tab bar under its own Back / Next bar.
   const focus = pathname === '/start';
-  const planNav = NAV.filter((n) => n.group === 'plan');
-  const spaceNav = NAV.filter((n) => n.group === 'space');
-  const isDark = theme === 'dark' || (theme === 'system' && systemDark);
+  const cmdMain = NAV.filter((n) => n.cmd === 'main');
+  const cmdUtil = NAV.filter((n) => n.cmd === 'util');
+  // Midnight OLED is the default root appearance unless the user picks Light.
+  const isDark = theme !== 'light';
+  const accountLabel = user ? 'Аккаунт' : server ? 'Войти' : 'Мои данные';
   return (
     <div className={`shell${focus ? ' focus-mode' : ''}`}>
       <div className="scroll-progress" aria-hidden="true" />
@@ -206,69 +199,63 @@ function Shell() {
       >
         Перейти к содержимому
       </a>
-      <aside className="sidebar" aria-label="Основная навигация">
-        <Brand showSub />
-        <div className="nav-section-label">Планирование</div>
-        {planNav.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className="nav-link">
-            <span className="nav-icon">
-              <Icon name={n.icon} />
-            </span>
-            {n.label}
-          </NavLink>
-        ))}
-        <div className="nav-section-label">Кухня и семья</div>
-        {spaceNav.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className="nav-link">
-            <span className="nav-icon">
-              <Icon name={n.icon} />
-            </span>
-            {n.label}
-          </NavLink>
-        ))}
-        <div className="sidebar-footer stack" style={{ ['--gap' as string]: '6px' }}>
-          <div className="sidebar-studio" aria-label="Быстрое оформление">
-            <button
-              type="button"
-              className="icon-btn small"
-              aria-label={isDark ? 'Включить светлую тему' : 'Включить тёмную тему'}
-              title={isDark ? 'Светлая тема' : 'Тёмная тема'}
-              onClick={() => applyTheme(isDark ? 'light' : 'dark')}
-            >
-              <Icon name={isDark ? 'sun' : 'moon'} size={17} />
-            </button>
-            <div className="sidebar-palette-dots" role="group" aria-label="Быстрый выбор палитры">
-              {QUICK_PALETTES.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="palette-mini-dot"
-                  style={{ background: p.color }}
-                  aria-label={`Палитра: ${p.label}`}
-                  aria-pressed={palette === p.id}
-                  title={p.label}
-                  onClick={() => applyPalette(p.id)}
-                />
-              ))}
+      <header className="cmdbar" aria-label="Основная навигация">
+        <div className="cmdbar-inner">
+          <Brand showDot />
+          <nav className="cmdbar-nav" aria-label="Основные разделы">
+            {cmdMain.map((n) => (
+              <NavLink key={n.to} to={n.to} end={n.end} className="cmd-pill">
+                <Icon name={n.icon} size={16} />
+                <span>{n.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+          <span className="spacer" />
+          <div className="cmdbar-utils">
+            {cmdUtil.map((n) => (
+              <NavLink key={n.to} to={n.to} end={n.end} className="cmd-util-link" title={n.label} aria-label={n.label}>
+                <Icon name={n.icon} size={16} />
+                {n.utilText && <span className="cmd-util-label">{n.label}</span>}
+              </NavLink>
+            ))}
+            <div className="studio-controls" aria-label="Быстрое оформление">
+              <button
+                type="button"
+                className="icon-btn small"
+                aria-label={isDark ? 'Включить светлую тему' : 'Включить тёмную тему'}
+                title={isDark ? 'Светлая тема' : 'Тёмная тема'}
+                onClick={() => applyTheme(isDark ? 'light' : 'dark')}
+              >
+                <Icon name={isDark ? 'sun' : 'moon'} size={16} />
+              </button>
+              <div className="studio-palette-dots" role="group" aria-label="Быстрый выбор палитры">
+                {QUICK_PALETTES.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="palette-mini-dot"
+                    style={{ background: p.color }}
+                    aria-label={`Палитра: ${p.label}`}
+                    aria-pressed={palette === p.id}
+                    title={p.label}
+                    onClick={() => applyPalette(p.id)}
+                  />
+                ))}
+              </div>
             </div>
+            <NavLink to="/account" className="cmd-util-link" title={accountLabel} aria-label={accountLabel}>
+              <Icon name={user ? 'shield' : 'user'} size={16} />
+              <span className="cmd-util-label">{accountLabel}</span>
+            </NavLink>
+            <NavLink to="/about" className="cmd-util-link" title="О сервисе" aria-label="О сервисе">
+              <Icon name="info" size={16} />
+            </NavLink>
           </div>
-          <NavLink to="/account" className="nav-link">
-            <span className="nav-icon">
-              <Icon name={user ? 'shield' : 'user'} />
-            </span>
-            {user ? 'Аккаунт' : server ? 'Войти' : 'Мои данные'}
-          </NavLink>
-          <NavLink to="/about" className="nav-link">
-            <span className="nav-icon">
-              <Icon name="info" />
-            </span>
-            О сервисе
-          </NavLink>
         </div>
-      </aside>
+      </header>
       <div style={{ minWidth: 0 }}>
         <header className="topbar">
-          <Brand />
+          <Brand showDot />
           <span className="spacer" />
           <NavLink to="/cooking" className="icon-btn" aria-label="Готовка">
             <Icon name="chef" />
