@@ -49,7 +49,7 @@ export function storedPalette(): PaletteChoice {
   }
 }
 
-const THEME_COLORS = { light: '#f7f3ea', dark: '#0c0e0d' } as const;
+const THEME_COLORS = { light: '#f4f6f9', dark: '#090b0e' } as const;
 
 /**
  * The browser bar follows the chosen theme: index.html has one theme-color per system scheme, and a
