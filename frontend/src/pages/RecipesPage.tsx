@@ -43,11 +43,11 @@ export function RecipeCard({
       <Link to={`/recipes/${recipe.id}`} style={{ color: 'inherit', textDecoration: 'none', display: 'contents' }}>
         <div className="cover">
           <RecipeCover recipe={recipe} />
-        </div>
-        <div className="body">
-          <span className="muted tiny" style={{ textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 700 }}>
+          <span className="recipe-cover-tag">
             {recipe.visibility === 'private' ? 'Мой рецепт' : (CATEGORY_NAMES[recipe.category] ?? recipe.category)}
           </span>
+        </div>
+        <div className="body">
           <h3>{recipe.name}</h3>
           <div className="meta">
             <span>
@@ -78,7 +78,13 @@ export function RecipeCard({
         <button
           type="button"
           className={`icon-btn ${fav ? 'active' : ''}`}
-          style={{ position: 'absolute', top: 8, right: 8, background: 'color-mix(in srgb, var(--surface) 85%, transparent)' }}
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 10,
+            background: 'color-mix(in oklab, var(--surface) 86%, transparent)',
+            backdropFilter: 'blur(8px)',
+          }}
           aria-pressed={fav}
           aria-label={fav ? `Убрать из избранного: ${recipe.name}` : `В избранное: ${recipe.name}`}
           onClick={() => void toggleFavorite(recipe.id)}
