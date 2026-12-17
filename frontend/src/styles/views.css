@@ -1,4 +1,4 @@
-/* ===== Home, Menu, Recipes & Editor extensions ============================= */
+/* ===== Home Cockpit, Nutrition HUD, Recipes & Editor extensions =========== */
 
 .macro-meters {
   display: grid;
@@ -53,70 +53,154 @@ progress.macro-bar::-moz-progress-bar {
   color: var(--primary);
 }
 
+/* Midnight OLED Nutrition HUD + Featured Dish Hero */
+.hero-featured {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.hero-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.34;
+  filter: saturate(1.15);
+  pointer-events: none;
+}
+
+.hero-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(9 11 14 / 35%) 0%, rgb(9 11 14 / 80%) 48%, rgb(9 11 14 / 97%) 100%);
+  pointer-events: none;
+}
+
+.hero-featured > .hero-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 14px;
+}
+
 .hero-meal-row {
   padding: 9px 12px;
-  border-radius: 14px;
-  background: color-mix(in oklab, var(--hero-ink) 8%, transparent);
-  border: 1px solid color-mix(in oklab, var(--hero-ink) 14%, transparent);
-  backdrop-filter: blur(8px);
-}
-
-.hero-cockpit {
-  display: grid;
-  gap: 18px;
-  align-items: start;
-}
-
-@media (min-width: 720px) {
-  .hero-cockpit {
-    grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.95fr);
-    gap: 22px;
-  }
-}
-
-.hero-hud {
-  padding: 16px;
-  border-radius: 20px;
-  background: color-mix(in oklab, var(--hero-ink) 10%, transparent);
-  border: 1px solid color-mix(in oklab, var(--hero-ink) 18%, transparent);
+  border-radius: 12px;
+  background: rgb(18 22 29 / 76%);
+  border: 1px solid rgb(255 255 255 / 10%);
   backdrop-filter: blur(10px);
+}
+
+.hero-cook-link {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgb(34 197 94 / 16%);
+  color: #86efac;
+  border: 1px solid rgb(34 197 94 / 30%);
+  flex: none;
+}
+
+.hero-cook-link:hover {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.nutrition-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: space-between;
+}
+
+.hud-ring-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.hud-ring-wrap {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  flex: none;
   display: grid;
-  gap: 10px;
-  align-content: start;
-  min-width: 0;
+  place-items: center;
+}
+
+.hud-ring-svg {
+  width: 118px;
+  height: 118px;
+  transform: rotate(-90deg);
+}
+
+.hud-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
 }
 
 .hero-kcal {
-  font-family: var(--font-display);
-  font-size: clamp(1.65rem, 1.35rem + 1vw, 2.2rem);
-  font-weight: 700;
+  font-size: 1.35rem;
+  font-weight: 800;
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 
-.hero-progress {
+.hud-macro-list {
+  flex: 1 1 160px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hud-macro-item {
+  display: grid;
+  gap: 4px;
+}
+
+.hud-macro-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+
+.hud-macro-track {
   height: 6px;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--hero-ink) 18%, transparent);
+  background: var(--surface-3);
   overflow: hidden;
 }
 
-.hero-progress > span {
+.hud-macro-fill {
   display: block;
   height: 100%;
-  border-radius: inherit;
-  background: var(--hero-ink);
-  transition: width 0.3s var(--ease);
+  border-radius: 999px;
 }
 
 .bju-stack {
   display: flex;
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
   overflow: hidden;
   gap: 2px;
-  background: color-mix(in oklab, var(--hero-ink) 14%, transparent);
+  background: var(--surface-3);
   padding: 1px;
 }
 
@@ -128,15 +212,31 @@ progress.macro-bar::-moz-progress-bar {
 }
 
 .bju-p {
-  background: #6ee7b7;
+  background: var(--macro-p);
 }
 
 .bju-f {
-  background: #f4a236;
+  background: var(--macro-f);
 }
 
 .bju-c {
-  background: #7dd3fc;
+  background: var(--macro-c);
+}
+
+.hero-progress {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.hero-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  box-shadow: 0 0 10px var(--primary);
+  transition: width 0.3s var(--ease);
 }
 
 .recipe-card .body {
@@ -146,7 +246,7 @@ progress.macro-bar::-moz-progress-bar {
 .recipe-card-foot {
   padding: 10px 16px 14px;
   margin-top: auto;
-  border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -190,7 +290,7 @@ progress.macro-bar::-moz-progress-bar {
   }
 }
 
-/* ===== Stage C: Topbar, Sheet drag, Water & Habits ========================= */
+/* ===== Topbar, Sheet drag, Water & Habits ================================ */
 
 .topbar .icon-btn[aria-current='page'] {
   background: var(--primary-soft);
@@ -205,7 +305,7 @@ progress.macro-bar::-moz-progress-bar {
   .topbar .icon-btn {
     width: 40px;
     height: 40px;
-    border-radius: 12px;
+    border-radius: 11px;
   }
 }
 
@@ -284,10 +384,10 @@ progress.macro-bar::-moz-progress-bar {
 .habit-day.is-done {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--primary-ink, #fff);
+  color: var(--primary-ink);
 }
 
-/* ===== Stage D: Checklists, History, Recipes & Similarity ================= */
+/* ===== Checklists, History, Recipes & Similarity ======================== */
 
 .ing-check-row {
   display: flex;
@@ -346,7 +446,7 @@ progress.macro-bar::-moz-progress-bar {
 .step-row-view.done .step-btn {
   background: var(--ok);
   border-color: var(--ok);
-  color: #fff;
+  color: var(--primary-ink);
 }
 
 .step-timer-chip {
@@ -364,7 +464,7 @@ progress.macro-bar::-moz-progress-bar {
   align-items: center;
 }
 
-/* ===== Stage E: Home widgets, Theme cards & Wizard step rail ============== */
+/* ===== Home widgets, Theme cards & Wizard step rail ===================== */
 
 .home-status-card {
   gap: 12px;
@@ -376,41 +476,26 @@ progress.macro-bar::-moz-progress-bar {
   gap: 8px;
 }
 
-.home-habits-card {
-  gap: 12px;
+.home-habits-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 }
 
-.home-habit-list {
+.home-habit-item {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.home-habit-chip {
-  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
+  border: 1px solid var(--border);
   cursor: pointer;
-  transition: background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
 }
 
-.home-habit-chip:hover:not(:disabled) {
-  border-color: var(--primary);
-}
-
-.home-habit-chip.is-done {
+.home-habit-item.is-done {
+  border-color: color-mix(in oklab, var(--primary) 35%, transparent);
   background: var(--primary-soft);
-  border-color: var(--primary);
-  color: var(--primary-soft-ink);
 }
 
 .wizard-steps-rail {
@@ -447,7 +532,7 @@ progress.macro-bar::-moz-progress-bar {
 .wizard-step-pill.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--primary-ink, #fff);
+  color: var(--primary-ink);
   cursor: default;
 }
 
@@ -479,8 +564,8 @@ progress.macro-bar::-moz-progress-bar {
 .theme-swatch {
   position: relative;
   height: 52px;
-  border-radius: 14px;
-  border: 1px solid rgb(128 128 128 / 25%);
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 14%);
   overflow: hidden;
   padding: 8px;
   display: flex;
@@ -489,14 +574,14 @@ progress.macro-bar::-moz-progress-bar {
 }
 
 .swatch-light {
-  background: #f7f3ea;
+  background: #f4f6f9;
 }
 
 .swatch-light .swatch-bar {
   width: 65%;
   height: 8px;
   border-radius: 999px;
-  background: #16201a;
+  background: #0f172a;
   opacity: 0.78;
 }
 
@@ -504,37 +589,37 @@ progress.macro-bar::-moz-progress-bar {
   width: 38%;
   height: 12px;
   border-radius: 999px;
-  background: #147640;
+  background: #15803d;
 }
 
 .swatch-dark {
-  background: #0c0e0d;
+  background: #090b0e;
 }
 
 .swatch-dark .swatch-bar {
   width: 65%;
   height: 8px;
   border-radius: 999px;
-  background: #f2f5f0;
-  opacity: 0.82;
+  background: #f1f5f9;
+  opacity: 0.85;
 }
 
 .swatch-dark .swatch-pill {
   width: 38%;
   height: 12px;
   border-radius: 999px;
-  background: #f4a236;
+  background: #22c55e;
 }
 
 .swatch-system {
-  background: linear-gradient(115deg, #f7f3ea 50%, #0c0e0d 50.2%);
+  background: linear-gradient(115deg, #090b0e 60%, #161e2e 60.4%);
 }
 
 .swatch-system .swatch-bar {
   width: 55%;
   height: 8px;
   border-radius: 999px;
-  background: #147640;
+  background: #22c55e;
 }
 
 .swatch-system .swatch-pill {
@@ -542,14 +627,14 @@ progress.macro-bar::-moz-progress-bar {
   height: 12px;
   border-radius: 999px;
   align-self: flex-end;
-  background: #f4a236;
+  background: #f97316;
 }
 
 .palette-swatch {
   position: relative;
   height: 52px;
-  border-radius: 14px;
-  border: 1px solid rgb(128 128 128 / 25%);
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 16%);
   overflow: hidden;
   padding: 8px 10px;
   display: flex;
@@ -561,42 +646,42 @@ progress.macro-bar::-moz-progress-bar {
   width: 46%;
   height: 10px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 86%);
+  background: rgb(255 255 255 / 88%);
 }
 
 .palette-dot {
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  border: 2px solid rgb(255 255 255 / 82%);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 24%);
+  border: 2px solid rgb(255 255 255 / 86%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 32%);
 }
 
 .swatch-palette-sage {
-  background: linear-gradient(135deg, #0d5b2e 0%, #147640 58%, #f7f3ea 58.4%);
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 56%, #090b0e 56.4%);
 }
 
 .swatch-palette-sage .palette-dot {
-  background: #f4a236;
+  background: #f97316;
 }
 
 .swatch-palette-berry {
-  background: linear-gradient(135deg, #641e44 0%, #7e2b58 58%, #f7f3ea 58.4%);
+  background: linear-gradient(135deg, #be185d 0%, #ec4899 56%, #090b0e 56.4%);
 }
 
 .swatch-palette-berry .palette-dot {
-  background: #c46a1c;
+  background: #a855f7;
 }
 
 .swatch-palette-terracotta {
-  background: linear-gradient(135deg, #91320f 0%, #b84418 58%, #f7f3ea 58.4%);
+  background: linear-gradient(135deg, #c2410c 0%, #f97316 56%, #090b0e 56.4%);
 }
 
 .swatch-palette-terracotta .palette-dot {
-  background: #4a7828;
+  background: #22c55e;
 }
 
-/* ===== Stage F & Wave 2: Period nutrition, backup stats, mise-en-place ==== */
+/* ===== Period nutrition, backup stats, mise-en-place ==================== */
 
 .period-bars {
   display: grid;
@@ -714,7 +799,7 @@ progress.macro-bar::-moz-progress-bar {
   border: 1px solid var(--border);
   background: color-mix(in oklab, var(--surface) 88%, transparent);
   color: var(--text);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -734,15 +819,15 @@ progress.macro-bar::-moz-progress-bar {
   }
 }
 
-/* ===== Wave 3: Settings tabs & Day navigation header ====================== */
+/* ===== Settings tabs & Day navigation header ============================ */
 
 .settings-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 6px;
-  border-radius: 18px;
-  background: color-mix(in oklab, var(--surface) 82%, transparent);
+  border-radius: 16px;
+  background: color-mix(in oklab, var(--surface) 84%, transparent);
   border: 1px solid var(--border);
   width: fit-content;
   max-width: 100%;
@@ -771,8 +856,8 @@ progress.macro-bar::-moz-progress-bar {
 .settings-tab[aria-current='page'] {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--primary-ink, #fff);
-  box-shadow: 0 2px 8px color-mix(in oklab, var(--primary) 26%, transparent);
+  color: var(--primary-ink);
+  box-shadow: var(--glow-primary);
 }
 
 .day-nav-head {
@@ -786,12 +871,11 @@ progress.macro-bar::-moz-progress-bar {
   margin: 0;
 }
 
-/* Contain horizontal slide-in transitions inside .wizard so transient translateX(28px) frames cannot expand documentElement.scrollWidth. */
 .wizard {
   overflow-x: clip;
 }
 
-/* ===== Mega UX Polish: Cook step pills & WeekView done indicator ======== */
+/* ===== Cook step pills & WeekView done indicator ======================== */
 
 .cook-step-pills {
   display: flex;
@@ -817,7 +901,7 @@ progress.macro-bar::-moz-progress-bar {
 .cook-step-pill[aria-current='step'] {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--primary-ink, #fff);
+  color: var(--primary-ink);
 }
 
 .cook-step-pill.passed {
