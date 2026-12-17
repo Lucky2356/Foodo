@@ -28,17 +28,17 @@ const HabitsPage = lazy(() => import('./pages/HabitsPage'));
 // Android app only: updates come as signed APKs from GitHub Releases (the web build has no such code).
 const UpdateBanner = NATIVE_BUILD ? lazy(() => import('./native/UpdateBanner')) : null;
 
-const NAV: { to: string; label: string; icon: IconName; end?: boolean; mobile: boolean }[] = [
-  { to: '/', label: 'Главная', icon: 'home', end: true, mobile: true },
-  { to: '/menu', label: 'Меню', icon: 'calendar', mobile: true },
-  { to: '/recipes', label: 'Рецепты', icon: 'book', mobile: true },
-  { to: '/shopping', label: 'Покупки', icon: 'cart', mobile: true },
-  { to: '/cooking', label: 'Готовка', icon: 'chef', mobile: false },
-  { to: '/profile', label: 'Профиль', icon: 'user', mobile: true },
-  { to: '/pantry', label: 'Дома', icon: 'box', mobile: false },
-  { to: '/habits', label: 'Вода и привычки', icon: 'drop', mobile: false },
-  { to: '/favorites', label: 'Избранное', icon: 'heart', mobile: false },
-  { to: '/articles', label: 'Статьи', icon: 'leaf', mobile: false },
+const NAV: { to: string; label: string; icon: IconName; end?: boolean; mobile: boolean; group: 'plan' | 'space' }[] = [
+  { to: '/', label: 'Главная', icon: 'home', end: true, mobile: true, group: 'plan' },
+  { to: '/menu', label: 'Меню', icon: 'calendar', mobile: true, group: 'plan' },
+  { to: '/recipes', label: 'Рецепты', icon: 'book', mobile: true, group: 'plan' },
+  { to: '/shopping', label: 'Покупки', icon: 'cart', mobile: true, group: 'plan' },
+  { to: '/cooking', label: 'Готовка', icon: 'chef', mobile: false, group: 'plan' },
+  { to: '/profile', label: 'Профиль', icon: 'user', mobile: true, group: 'space' },
+  { to: '/pantry', label: 'Дома', icon: 'box', mobile: false, group: 'space' },
+  { to: '/habits', label: 'Вода и привычки', icon: 'drop', mobile: false, group: 'space' },
+  { to: '/favorites', label: 'Избранное', icon: 'heart', mobile: false, group: 'space' },
+  { to: '/articles', label: 'Статьи', icon: 'leaf', mobile: false, group: 'space' },
 ];
 
 function Brand() {
@@ -156,6 +156,8 @@ function Shell() {
 
   // The questionnaire is a focused flow: no tab bar under its own Back / Next bar.
   const focus = pathname === '/start';
+  const planNav = NAV.filter((n) => n.group === 'plan');
+  const spaceNav = NAV.filter((n) => n.group === 'space');
   return (
     <div className={`shell${focus ? ' focus-mode' : ''}`}>
       {/* With HashRouter «#main» is a route, so the link moves focus itself instead of navigating. */}
@@ -171,7 +173,17 @@ function Shell() {
       </a>
       <aside className="sidebar" aria-label="Основная навигация">
         <Brand />
-        {NAV.map((n) => (
+        <div className="nav-section-label">Планирование</div>
+        {planNav.map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.end} className="nav-link">
+            <span className="nav-icon">
+              <Icon name={n.icon} />
+            </span>
+            {n.label}
+          </NavLink>
+        ))}
+        <div className="nav-section-label">Кухня и семья</div>
+        {spaceNav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} className="nav-link">
             <span className="nav-icon">
               <Icon name={n.icon} />

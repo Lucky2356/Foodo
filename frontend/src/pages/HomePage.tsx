@@ -35,7 +35,9 @@ function showcase(recipes: Recipe[], perCategory: number): Recipe[] {
 
 function Landing() {
   const { catalog } = useApp();
-  const dishes = showcase(Object.values(catalog.recipes), 2).slice(0, 8);
+  const allRecipes = Object.values(catalog.recipes);
+  const publicCount = allRecipes.filter((r) => r.visibility !== 'private').length;
+  const dishes = showcase(allRecipes, 2).slice(0, 8);
   return (
     <div className="stack" style={{ ['--gap' as string]: '22px' }}>
       <section className="landing-hero fade-in">
@@ -58,7 +60,20 @@ function Landing() {
             Смотреть рецепты
           </Link>
         </div>
-        <p className="muted small" style={{ marginTop: 18 }}>
+        <div className="landing-stats" aria-label="Особенности сервиса">
+          {publicCount > 0 && (
+            <span className="landing-stat-pill">
+              <Icon name="book" size={14} /> {num(publicCount)} {plural(publicCount, 'рецепт', 'рецепта', 'рецептов')}
+            </span>
+          )}
+          <span className="landing-stat-pill">
+            <Icon name="calendar" size={14} /> Меню на 1–35 дней
+          </span>
+          <span className="landing-stat-pill">
+            <Icon name="shield" size={14} /> Offline-first · без рекламы
+          </span>
+        </div>
+        <p className="muted small" style={{ marginTop: 16 }}>
           Короткая анкета: семья, цель, запреты и вкусы — и меню готово. Данные остаются на этом устройстве{STATIC_BUILD ? '' : ', аккаунт — по желанию'}.{' '}
           <Link to="/account">Восстановить из резервной копии</Link>.
         </p>
@@ -359,8 +374,8 @@ function Dashboard() {
                 const cooked = firstItem ? cookedSet.has(firstItem.batch_id) : false;
                 const extraItems = visible.slice(1);
                 return (
-                  <div key={meal.slot} className="row" style={{ alignItems: 'baseline' }}>
-                    <span className="badge" style={{ background: 'color-mix(in srgb, var(--hero-ink) 14%, transparent)', color: 'var(--hero-ink)', minWidth: 78, justifyContent: 'center' }}>
+                  <div key={meal.slot} className="row hero-meal-row" style={{ alignItems: 'baseline' }}>
+                    <span className="badge" style={{ background: 'color-mix(in oklab, var(--hero-ink) 16%, transparent)', color: 'var(--hero-ink)', minWidth: 78, justifyContent: 'center' }}>
                       {SLOT_NAMES[meal.slot]}
                     </span>
                     <div className="grow stack" style={{ ['--gap' as string]: '4px' }}>
