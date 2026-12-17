@@ -1,5 +1,25 @@
 /* ===== Home Cockpit, Nutrition HUD, Recipes & Editor extensions =========== */
 
+/* Tabular figures across UI counters, badges, timers, metrics, so digits never jitter */
+body,
+.num,
+.badge,
+.pill,
+.chip,
+.btn,
+.table,
+.day-pill,
+.about-metric b,
+.hero-hud {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.prose p {
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+}
+
 .macro-meters {
   display: grid;
   gap: 8px;
@@ -144,6 +164,17 @@ progress.macro-bar::-moz-progress-bar {
   align-items: flex-end;
   justify-content: space-between;
   gap: 14px;
+}
+
+.hero-spotlight-body h2 {
+  color: #f8fafc;
+  font-size: clamp(1.35rem, 1.05rem + 1.15vw, 1.85rem);
+  text-shadow: 0 2px 14px rgb(0 0 0 / 55%);
+}
+
+.hero-spotlight-body > .btn {
+  flex: none;
+  white-space: nowrap;
 }
 
 .hero-spotlight-eyebrow {
@@ -318,7 +349,8 @@ progress.macro-bar::-moz-progress-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  justify-content: center;
+  gap: 16px;
 }
 
 .hud-ring-wrap {
@@ -376,7 +408,7 @@ progress.macro-bar::-moz-progress-bar {
 }
 
 .hud-macro-list {
-  flex: 1 1 170px;
+  flex: 1 1 140px;
   display: grid;
   gap: 10px;
   min-width: 0;
@@ -1139,4 +1171,11 @@ progress.macro-bar::-moz-progress-bar {
   color: var(--ok);
   margin-left: 4px;
   vertical-align: -2px;
+}
+
+@media (max-width: 559px) {
+  .about-fact {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
 }
