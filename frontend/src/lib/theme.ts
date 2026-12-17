@@ -7,6 +7,14 @@ const TEXT_SCALE_KEY = 'foodo:text-scale';
 const REDUCED_MOTION_KEY = 'foodo:reduced-motion';
 const PALETTE_KEY = 'foodo:palette';
 
+export const LOOK_CHANGE_EVENT = 'foodo:look-change';
+
+function notifyLookChange(): void {
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LOOK_CHANGE_EVENT));
+  }
+}
+
 export function storedTheme(): ThemeChoice {
   try {
     const v = localStorage.getItem(THEME_KEY);
@@ -41,7 +49,7 @@ export function storedPalette(): PaletteChoice {
   }
 }
 
-const THEME_COLORS = { light: '#f8f5ec', dark: '#0b0e0c' } as const;
+const THEME_COLORS = { light: '#f7f3ea', dark: '#0c0e0d' } as const;
 
 /**
  * The browser bar follows the chosen theme: index.html has one theme-color per system scheme, and a
@@ -68,6 +76,7 @@ export function applyTheme(choice: ThemeChoice): void {
   } catch {
     // theme still applies for this session
   }
+  notifyLookChange();
 }
 
 export function applyTextScale(choice: TextScaleChoice): void {
@@ -81,6 +90,7 @@ export function applyTextScale(choice: TextScaleChoice): void {
   } catch {
     // text scale still applies for this session
   }
+  notifyLookChange();
 }
 
 export function applyReducedMotion(reduce: boolean): void {
@@ -94,6 +104,7 @@ export function applyReducedMotion(reduce: boolean): void {
   } catch {
     // motion preference still applies for this session
   }
+  notifyLookChange();
 }
 
 export function applyPalette(choice: PaletteChoice): void {
@@ -107,6 +118,7 @@ export function applyPalette(choice: PaletteChoice): void {
   } catch {
     // palette still applies for this session
   }
+  notifyLookChange();
 }
 
 export function applyStoredTheme(): void {
