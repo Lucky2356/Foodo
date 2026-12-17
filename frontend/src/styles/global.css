@@ -799,8 +799,18 @@ textarea {
 }
 
 @media (min-width: 960px) and (max-width: 1120px) {
+  .cmdbar .brand {
+    font-size: 17px;
+    gap: 8px;
+  }
+
+  .cmdbar .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+
   .cmd-pill {
-    padding: 5px 8px;
+    padding: 5px 7px;
     gap: 4px;
     font-size: 0.78125rem;
   }
@@ -808,6 +818,15 @@ textarea {
   .cmdbar-inner {
     padding: 7px 10px;
     gap: 6px;
+  }
+
+  .cmd-util-link {
+    padding: 5px 6px;
+  }
+
+  .studio-controls {
+    gap: 4px;
+    padding: 3px 5px;
   }
 }
 
@@ -1690,7 +1709,8 @@ body:has(.sheet-backdrop) .toasts {
   overflow: hidden;
 }
 
-.recipe-card .cover > * {
+.recipe-card .cover > .cover-photo,
+.recipe-card .cover > .cover-art {
   position: absolute;
   inset: 0;
 }
@@ -1704,6 +1724,7 @@ body:has(.sheet-backdrop) .toasts {
   pointer-events: none;
 }
 
+.recipe-card .recipe-cover-tag,
 .recipe-cover-tag {
   position: absolute;
   inset: auto auto 10px 12px;
@@ -2405,13 +2426,13 @@ hr.sep {
 }
 
 .fade-in {
-  animation: fade-up 0.34s var(--ease) backwards;
+  animation: fade-up 0.24s var(--ease) backwards;
 }
 
 @keyframes fade-up {
   from {
-    opacity: 0;
-    transform: translateY(8px);
+    opacity: 0.35;
+    transform: translateY(4px);
   }
 }
 
@@ -2968,7 +2989,7 @@ hr.sep {
 
 /* ===== Motion ============================================================ */
 .page {
-  animation: fade-up 0.3s var(--ease) backwards;
+  animation: fade-up 0.16s var(--ease) backwards;
 }
 
 .grid > *,
