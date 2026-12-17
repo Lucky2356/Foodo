@@ -80,11 +80,27 @@ progress.macro-bar::-moz-progress-bar {
   pointer-events: none;
 }
 
-.hero-featured > .hero-inner {
+.hero-cockpit {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 18px;
+  align-items: stretch;
+}
+
+@media (min-width: 780px) {
+  .hero-cockpit {
+    grid-template-columns: minmax(0, 1.32fr) minmax(290px, 1fr);
+    gap: 22px;
+  }
+}
+
+.hero-featured .hero-inner {
   position: relative;
   z-index: 1;
   display: grid;
   gap: 14px;
+  align-content: start;
 }
 
 .hero-meal-row {
@@ -117,6 +133,46 @@ progress.macro-bar::-moz-progress-bar {
   flex-direction: column;
   gap: 14px;
   justify-content: space-between;
+}
+
+.hero-hud {
+  padding: 16px;
+  border-radius: 18px;
+  background: rgb(18 22 29 / 84%);
+  border: 1px solid rgb(255 255 255 / 12%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.card.hero .hero-hud,
+.card.hero .hero-kcal {
+  color: var(--hero-ink);
+}
+
+.card.hero .hero-hud .hud-macro-track,
+.card.hero .hero-hud .bju-stack,
+.card.hero .hero-hud .hero-progress {
+  background: rgb(255 255 255 / 12%);
+}
+
+.hud-timer-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hud-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.78125rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-ring-row {
