@@ -1113,13 +1113,22 @@ test.describe('guest mode (static site, no server)', () => {
     await noHorizontalScroll(page);
   });
 
-  test('visual redesign: landing stats, 3 palettes, frosted hero meal rows & large-text layout at 360 px', async ({ page }) => {
+  test('visual redesign: atelier layout, landing flow, about metrics, studio rail, BJU cockpit & recipes cover tags work on mobile & desktop', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto('./');
     await expect(page.locator('.landing-stats .landing-stat-pill').first()).toBeVisible();
+    await expect(page.locator('.landing-flow .landing-step')).toHaveCount(3);
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/about');
+    await expect(page.locator('.about-metrics .about-metric')).toHaveCount(3);
     await noHorizontalScroll(page);
 
     await onboard(page);
+    await page.goto('./#/recipes');
+    await expect(page.locator('.recipe-card .recipe-cover-tag').first()).toBeVisible();
+    await noHorizontalScroll(page);
+
     await page.goto('./#/settings/look');
     const paletteGroup = page.getByRole('group', { name: 'Выбор палитры' });
     const berryBtn = paletteGroup.getByRole('button', { name: /^Инжир и мёд/ });
@@ -1136,12 +1145,23 @@ test.describe('guest mode (static site, no server)', () => {
 
     await page.goto('./#/');
     await expect(page.locator('.hero .hero-meal-row').first()).toBeVisible();
+    await expect(page.locator('.hero .hero-hud .bju-stack')).toBeVisible();
     await noHorizontalScroll(page);
 
     await page.goto('./#/menu');
     await noHorizontalScroll(page);
 
+    // Desktop studio rail 1-click palette & theme toggle syncs with html attrs and Settings
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('./#/settings/look');
+    const studio = page.locator('.sidebar-studio');
+    await expect(studio).toBeVisible();
+    await studio.getByRole('button', { name: 'Палитра: Тоскана' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'terracotta');
+    await studio.getByRole('button', { name: /^Включить тёмную тему$/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await noHorizontalScroll(page);
+
     const resetLook = page.getByRole('button', { name: 'Сбросить оформление' });
     await resetLook.click();
     await expect(resetLook).toHaveCount(0);
