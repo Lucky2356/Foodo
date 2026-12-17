@@ -649,6 +649,7 @@ textarea {
     top: 12px;
     z-index: 35;
     width: min(1260px, calc(100% - 32px));
+    max-width: calc(100% - 32px);
     margin: 12px auto 0;
     border-radius: 18px;
     border: 1px solid var(--border);
@@ -656,13 +657,15 @@ textarea {
     backdrop-filter: saturate(180%) blur(20px);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
     box-shadow: var(--card-edge), var(--shadow);
+    overflow-x: clip;
   }
 
   .cmdbar-inner {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 14px;
+    gap: 8px;
+    padding: 8px 12px;
+    min-width: 0;
   }
 
   .cmdbar-nav {
@@ -673,19 +676,27 @@ textarea {
     border-radius: 12px;
     background: color-mix(in oklab, var(--bg) 56%, transparent);
     border: 1px solid var(--border);
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cmdbar-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .cmd-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
+    gap: 5px;
+    padding: 6px 10px;
     border-radius: 9px;
     color: var(--muted);
     text-decoration: none;
-    font-size: 0.84375rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     white-space: nowrap;
+    flex: none;
     transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
   }
 
@@ -707,14 +718,15 @@ textarea {
   .cmdbar-utils {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
+    flex: none;
   }
 
   .cmd-util-link {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 6px 9px;
+    padding: 6px 8px;
     border-radius: 10px;
     color: var(--muted);
     text-decoration: none;
@@ -775,7 +787,7 @@ textarea {
   }
 }
 
-@media (min-width: 960px) and (max-width: 1219px) {
+@media (min-width: 960px) and (max-width: 1380px) {
   .cmd-util-label {
     position: absolute;
     width: 1px;
@@ -783,6 +795,19 @@ textarea {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1120px) {
+  .cmd-pill {
+    padding: 5px 8px;
+    gap: 4px;
+    font-size: 0.78125rem;
+  }
+
+  .cmdbar-inner {
+    padding: 7px 10px;
+    gap: 6px;
   }
 }
 
