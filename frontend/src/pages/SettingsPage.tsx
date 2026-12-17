@@ -18,14 +18,16 @@ import { fetchPriceSourcesStatus } from '../data/prices';
 import type { PriceSourceStatus } from '../data/prices';
 import { NATIVE_BUILD } from '../lib/config';
 import {
+  applyPalette,
   applyReducedMotion,
   applyTextScale,
   applyTheme,
+  storedPalette,
   storedReducedMotion,
   storedTextScale,
   storedTheme,
 } from '../lib/theme';
-import type { TextScaleChoice, ThemeChoice } from '../lib/theme';
+import type { PaletteChoice, TextScaleChoice, ThemeChoice } from '../lib/theme';
 
 const PRICE_UNITS: Record<string, string> = { g: 'г', kg: 'кг', ml: 'мл', l: 'л', pcs: 'шт.' };
 /** «за 900 г», «за 1 кг» */
@@ -57,7 +59,7 @@ const SECTION_TITLES: Record<SettingsSection, { title: string; subtitle: string 
   kitchen: { title: 'Готовка', subtitle: 'Насколько сложные блюда предлагать, что есть на кухне и сколько времени готовить.' },
   food: { title: 'Питание', subtitle: 'Какие блюда чаще попадают в меню. Запреты и аллергены задаются у каждого человека в семье.' },
   shopping: { title: 'Покупки и цены', subtitle: 'Город и магазин для цен, бюджет на покупки и свои цены.' },
-  look: { title: 'Оформление', subtitle: 'Тема, крупный текст и плавность интерфейса.' },
+  look: { title: 'Оформление', subtitle: 'Тема, цветовая палитра, крупный текст и плавность интерфейса.' },
   app: { title: 'Обновления приложения', subtitle: 'Новые версии приложения для Android.' },
 };
 
@@ -75,8 +77,14 @@ const HASH_SECTIONS: Record<string, SettingsSection> = { store: 'shopping', budg
 
 const THEME_CARDS: { value: ThemeChoice; title: string; subtitle: string; preview: 'system' | 'light' | 'dark' }[] = [
   { value: 'system', title: 'Как в системе', subtitle: 'Подстраивается под устройство', preview: 'system' },
-  { value: 'light', title: 'Светлая', subtitle: 'Кремовый фон, зелень и манго', preview: 'light' },
-  { value: 'dark', title: 'Тёмная', subtitle: 'Глубокий чёрный и манго', preview: 'dark' },
+  { value: 'light', title: 'Светлая', subtitle: 'Льняной крем, шалфей и манго', preview: 'light' },
+  { value: 'dark', title: 'Тёмная', subtitle: 'Глубокий графит и манго', preview: 'dark' },
+];
+
+const PALETTE_CARDS: { value: PaletteChoice; title: string; subtitle: string }[] = [
+  { value: 'sage', title: 'Шалфей и очаг', subtitle: 'Спокойная зелень и манго' },
+  { value: 'berry', title: 'Инжир и мёд', subtitle: 'Винно-сливовый и янтарный' },
+  { value: 'terracotta', title: 'Тоскана и олива', subtitle: 'Тёплая терракота и олива' },
 ];
 
 export default function SettingsPage() {
@@ -96,6 +104,7 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   const [macroTol, setMacroTol] = useState<number | null>(household?.settings?.plan?.tolerances?.macro_pct ?? 20);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme());
+  const [palette, setPalette] = useState<PaletteChoice>(storedPalette());
   const [textScale, setTextScale] = useState<TextScaleChoice>(storedTextScale());
   const [reducedMotion, setReducedMotion] = useState<boolean>(storedReducedMotion());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -187,7 +196,7 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
   const head = SECTION_TITLES[section];
   const autosaves = section === 'menu' || section === 'kitchen' || section === 'food' || section === 'shopping';
   const macroTolErr = macroToleranceError(macroTol);
-  const lookCustomized = theme !== 'system' || textScale !== 'normal' || reducedMotion;
+  const lookCustomized = theme !== 'system' || palette !== 'sage' || textScale !== 'normal' || reducedMotion;
 
   const toggleSlotMember = (slot: string, memberId: string) => {
     const allIds = household.members.map((m) => m.id);
@@ -564,6 +573,36 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
             <p className="muted small">Настройки оформления сохраняются на этом устройстве.</p>
           </section>
           <section className="card stack">
+            <h2 className="h3">Цветовая палитра</h2>
+            <div className="palette-preview-grid" role="group" aria-label="Выбор палитры">
+              {PALETTE_CARDS.map((card) => {
+                const activePalette = palette === card.value;
+                return (
+                  <button
+                    key={card.value}
+                    type="button"
+                    className={`option-card theme-choice-card${activePalette ? ' on' : ''}`}
+                    aria-pressed={activePalette}
+                    onClick={() => {
+                      setPalette(card.value);
+                      applyPalette(card.value);
+                    }}
+                  >
+                    <span className={`palette-swatch swatch-palette-${card.value}`} aria-hidden="true">
+                      <span className="palette-label-pill" />
+                      <span className="palette-dot" />
+                    </span>
+                    <span className="grow">
+                      <span className="option-title">{card.title}</span>
+                      <span className="option-text">{card.subtitle}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="muted small">Палитра задаёт акценты, графики и карточки — настройки сохраняются на этом устройстве.</p>
+          </section>
+          <section className="card stack">
             <h2 className="h3">Удобство чтения</h2>
             <Switch
               checked={textScale === 'large'}
@@ -592,6 +631,8 @@ function SettingsScreen({ section }: { section: SettingsSection }) {
                   onClick={() => {
                     setTheme('system');
                     applyTheme('system');
+                    setPalette('sage');
+                    applyPalette('sage');
                     setTextScale('normal');
                     applyTextScale('normal');
                     setReducedMotion(false);
