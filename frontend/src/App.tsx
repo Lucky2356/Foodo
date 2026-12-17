@@ -40,7 +40,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; mobile: b
   { to: '/habits', label: 'Вода и привычки', icon: 'drop', mobile: false, cmd: 'util' },
   { to: '/favorites', label: 'Избранное', icon: 'heart', mobile: false, cmd: 'util' },
   { to: '/articles', label: 'Статьи', icon: 'leaf', mobile: false, cmd: 'util' },
-  { to: '/profile', label: 'Профиль', icon: 'user', mobile: true, cmd: 'util', utilText: true },
+  { to: '/profile', label: 'Профиль', icon: 'settings', mobile: true, cmd: 'util', utilText: true },
 ];
 
 const QUICK_PALETTES: { id: PaletteChoice; label: string; color: string }[] = [
