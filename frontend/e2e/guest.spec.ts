@@ -1103,6 +1103,42 @@ test.describe('guest mode (static site, no server)', () => {
     await expect(page.locator('.recipe-card').first().locator('.badge')).toBeVisible();
     await noHorizontalScroll(page);
   });
+
+  test('visual redesign: landing stats, 3 palettes, frosted hero meal rows & large-text layout at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto('./');
+    await expect(page.locator('.landing-stats .landing-stat-pill').first()).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await onboard(page);
+    await page.goto('./#/settings/look');
+    const paletteGroup = page.getByRole('group', { name: 'Выбор палитры' });
+    const berryBtn = paletteGroup.getByRole('button', { name: /^Инжир и мёд/ });
+    await berryBtn.click();
+    await expect(berryBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'berry');
+
+    await page.getByRole('switch', { name: /Крупный текст/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'berry');
+    await expect(page.locator('html')).toHaveAttribute('data-text', 'large');
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/');
+    await expect(page.locator('.hero .hero-meal-row').first()).toBeVisible();
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/menu');
+    await noHorizontalScroll(page);
+
+    await page.goto('./#/settings/look');
+    const resetLook = page.getByRole('button', { name: 'Сбросить оформление' });
+    await resetLook.click();
+    await expect(resetLook).toHaveCount(0);
+    await expect(page.locator('html')).not.toHaveAttribute('data-palette', /.+/);
+    await expect(page.locator('html')).not.toHaveAttribute('data-text', /.+/);
+  });
 });
 
 test.describe('published prices', () => {
