@@ -7,7 +7,6 @@ import { useCurrentMenu } from '../state/menu';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
 import { Banner, Chip, Loading, RecipeCover } from '../ui/kit';
-import { Illustration } from '../ui/illustrations';
 import { APP_NAME, STATIC_BUILD } from '../lib/config';
 import { addDaysIso, dayMonth, deviceTimeZone, humanDate, localDate } from '../lib/dates';
 import { kcal, macroEnergyShare, minutes, num, plural, rub } from '../lib/format';
@@ -35,6 +34,55 @@ const MOCKUP_MEALS: { slot: string; name: string }[] = [
   { slot: 'Обед', name: 'Борщ с говядиной и зеленью' },
   { slot: 'Ужин', name: 'Индейка с гречкой и овощами' },
 ];
+
+function ConcentricNutritionRing({
+  kcalValue,
+  targetKcal,
+  proteinPct,
+  fatPct,
+  carbsPct,
+}: {
+  kcalValue: number;
+  targetKcal: number | null;
+  proteinPct: number;
+  fatPct: number;
+  carbsPct: number;
+}) {
+  const rings = [
+    { r: 48, color: 'var(--macro-p)', fill: Math.min(92, Math.max(18, proteinPct * 2.2)) },
+    { r: 38, color: 'var(--macro-f)', fill: Math.min(92, Math.max(18, fatPct * 2.2)) },
+    { r: 28, color: 'var(--macro-c)', fill: Math.min(92, Math.max(18, carbsPct * 1.65)) },
+  ];
+  return (
+    <div className="hud-ring-wrap">
+      <svg className="hud-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+        {rings.map((ring) => {
+          const circ = 2 * Math.PI * ring.r;
+          const arc = (ring.fill / 100) * circ;
+          return (
+            <g key={ring.r}>
+              <circle cx="60" cy="60" r={ring.r} fill="none" stroke="rgb(255 255 255 / 12%)" strokeWidth="7" />
+              <circle
+                cx="60"
+                cy="60"
+                r={ring.r}
+                fill="none"
+                stroke={ring.color}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={`${arc} ${circ}`}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="hud-ring-center">
+        <div className="hero-kcal">{kcal(kcalValue)}</div>
+        {targetKcal !== null && <div className="muted tiny num">цель {num(targetKcal)}</div>}
+      </div>
+    </div>
+  );
+}
 
 /** A few dishes with real photos from each main category, in a stable order. */
 function showcase(recipes: Recipe[], perCategory: number): Recipe[] {
@@ -90,14 +138,31 @@ function Landing() {
             </p>
           </div>
           <div className="landing-mockup" aria-hidden="true">
-            <div className="landing-art">
-              <Illustration name="cooking" />
+            <div className="row between wrap" style={{ ['--gap' as string]: '6px' }}>
+              <span className="eyebrow">Кокпит питания · Семья (3)</span>
+              <span className="badge green">Live HUD</span>
             </div>
-            <div className="row between wrap" style={{ ['--gap' as string]: '6px', marginBottom: 10 }}>
-              <span className="eyebrow">Пример дня · Семья (3)</span>
-              <span className="badge">≈ 2 050 ккал</span>
+            <div className="hud-ring-row">
+              <ConcentricNutritionRing kcalValue={2140} targetKcal={2400} proteinPct={30} fatPct={30} carbsPct={40} />
+              <div className="hud-macro-list">
+                {[
+                  { label: 'Белки', val: '142 г', color: 'var(--macro-p)', pct: 82 },
+                  { label: 'Жиры', val: '68 г', color: 'var(--macro-f)', pct: 74 },
+                  { label: 'Углеводы', val: '210 г', color: 'var(--macro-c)', pct: 88 },
+                ].map((m) => (
+                  <div key={m.label} className="hud-macro-item">
+                    <div className="hud-macro-label">
+                      <span className="muted">{m.label}</span>
+                      <strong className="num">{m.val}</strong>
+                    </div>
+                    <div className="hud-macro-track">
+                      <span className="hud-macro-fill" style={{ width: `${m.pct}%`, background: m.color }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="stack" style={{ ['--gap' as string]: '8px' }}>
+            <div className="stack" style={{ ['--gap' as string]: '6px' }}>
               {MOCKUP_MEALS.map((m) => (
                 <div key={m.slot} className="row" style={{ ['--gap' as string]: '10px', alignItems: 'center' }}>
                   <span className="badge" style={{ minWidth: 74, justifyContent: 'center' }}>
@@ -109,7 +174,15 @@ function Landing() {
                 </div>
               ))}
             </div>
-            <div className="muted tiny" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <div className="hud-timer-row">
+              <span className="hud-timer-pill">
+                <Icon name="clock" size={13} /> 04:12 Подача
+              </span>
+              <span className="hud-timer-pill">
+                <Icon name="clock" size={13} /> 12:00 Гарнир
+              </span>
+            </div>
+            <div className="muted tiny" style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
               Список покупок: 14 позиций по отделам · минус остатки дома
             </div>
           </div>
@@ -332,6 +405,7 @@ function Dashboard() {
     const b = batches.get(batchId);
     return b ? (menu?.snapshot.recipes[b.recipe_id] ?? catalog.recipes[b.recipe_id]) : undefined;
   };
+  const heroRecipe = meals.map((m) => recipeOf(m.items[0]?.batch_id ?? '')).find((r) => Boolean(r?.image?.url));
   const day = memberToday(report, activeMember.id, date);
   const dayShare = day ? macroEnergyShare(day.totals.protein.value, day.totals.fat.value, day.totals.carbs.value) : null;
   const kcalPct = day?.energy_target ? Math.min(100, Math.round((day.totals.kcal.value / day.energy_target) * 100)) : null;
@@ -387,13 +461,21 @@ function Dashboard() {
         </Banner>
       )}
       <div className="bento">
-        <div className="card hero span-4">
+        <div className="card hero hero-featured">
+          {heroRecipe?.image?.url && (
+            <>
+              <img className="hero-backdrop" src={heroRecipe.image.url} alt="" />
+              <div className="hero-backdrop-scrim" aria-hidden="true" />
+            </>
+          )}
           <div className="hero-cockpit">
-            <div style={{ minWidth: 0 }}>
-              <div className="muted small">{menu ? (inRange ? 'Сегодня в меню' : ended ? 'Первый день прошлого меню' : 'Первый день меню') : 'Меню ещё нет'}</div>
-              <h2 style={{ marginTop: 6 }}>{menu ? dishCount(meals.reduce((s, m) => s + m.items.length, 0)) : canWrite ? 'Составим за пару секунд' : 'Меню ещё не составлено'}</h2>
+            <div className="hero-inner" style={{ minWidth: 0 }}>
+              <div>
+                <div className="muted small">{menu ? (inRange ? 'Сегодня в меню' : ended ? 'Первый день прошлого меню' : 'Первый день меню') : 'Меню ещё нет'}</div>
+                <h2 style={{ marginTop: 6 }}>{menu ? dishCount(meals.reduce((s, m) => s + m.items.length, 0)) : canWrite ? 'Составим за пару секунд' : 'Меню ещё не составлено'}</h2>
+              </div>
               {loading ? null : menu ? (
-                <div className="stack" style={{ marginTop: 14, ['--gap' as string]: '10px' }}>
+                <div className="stack" style={{ ['--gap' as string]: '10px' }}>
                   {meals.map((meal) => {
                     const forActive = meal.items.filter((i) => i.portions[activeMember.id] !== undefined);
                     const visible = forActive.length > 0 ? forActive : meal.items;
@@ -444,18 +526,48 @@ function Dashboard() {
                   })}
                 </div>
               ) : canWrite ? (
-                <Link to="/start" className="btn big" style={{ marginTop: 18, ['--btn-bg' as string]: 'var(--hero-ink)', ['--btn-ink' as string]: 'var(--hero-btn-ink)' }}>
+                <Link to="/start" className="btn big" style={{ ['--btn-bg' as string]: 'var(--hero-ink)', ['--btn-ink' as string]: 'var(--hero-btn-ink)', alignSelf: 'flex-start' }}>
                   Составить меню
                 </Link>
               ) : null}
             </div>
             {day && (
-              <div className="hero-hud">
-                <div className="muted small">{activeMember.name}</div>
-                <div className="hero-kcal">{kcal(day.totals.kcal.value)}</div>
+              <div className="hero-hud nutrition-hud">
+                <div className="row between" style={{ ['--gap' as string]: '8px' }}>
+                  <span className="eyebrow">Нутриенты</span>
+                  <span className="badge" style={{ background: 'rgb(255 255 255 / 10%)', borderColor: 'rgb(255 255 255 / 16%)', color: 'var(--hero-ink)' }}>
+                    {activeMember.name}
+                  </span>
+                </div>
+                <div className="hud-ring-row">
+                  <ConcentricNutritionRing
+                    kcalValue={day.totals.kcal.value}
+                    targetKcal={day.energy_target ?? null}
+                    proteinPct={dayShare?.proteinPct ?? 30}
+                    fatPct={dayShare?.fatPct ?? 30}
+                    carbsPct={dayShare?.carbsPct ?? 40}
+                  />
+                  <div className="hud-macro-list">
+                    {[
+                      { label: 'Белки', val: `${num(day.totals.protein.value)} г`, color: 'var(--macro-p)', pct: Math.min(100, (dayShare?.proteinPct ?? 30) * 2.2) },
+                      { label: 'Жиры', val: `${num(day.totals.fat.value)} г`, color: 'var(--macro-f)', pct: Math.min(100, (dayShare?.fatPct ?? 30) * 2.2) },
+                      { label: 'Углеводы', val: `${num(day.totals.carbs.value)} г`, color: 'var(--macro-c)', pct: Math.min(100, (dayShare?.carbsPct ?? 40) * 1.65) },
+                    ].map((m) => (
+                      <div key={m.label} className="hud-macro-item">
+                        <div className="hud-macro-label">
+                          <span className="muted">{m.label}</span>
+                          <strong className="num">{m.val}</strong>
+                        </div>
+                        <div className="hud-macro-track">
+                          <span className="hud-macro-fill" style={{ width: `${m.pct}%`, background: m.color }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
                 {day.energy_target && (
-                  <>
-                    <div className="muted tiny">
+                  <div className="stack" style={{ ['--gap' as string]: '6px' }}>
+                    <div className="muted tiny num">
                       цель {num(day.energy_target)} ккал · {Math.round((day.totals.kcal.value / day.energy_target) * 100)}%
                     </div>
                     {kcalPct !== null && (
@@ -463,7 +575,7 @@ function Dashboard() {
                         <span style={{ width: `${kcalPct}%` }} />
                       </div>
                     )}
-                  </>
+                  </div>
                 )}
                 {dayShare && (
                   <div className="bju-stack" aria-hidden="true">
@@ -472,14 +584,16 @@ function Dashboard() {
                     <span className="bju-c" style={{ flex: dayShare.carbsPct || 1 }} />
                   </div>
                 )}
-                <div className="muted tiny">
-                  Б {num(day.totals.protein.value)} · Ж {num(day.totals.fat.value)} · У {num(day.totals.carbs.value)} г
-                </div>
-                {dayShare && (
-                  <div className="muted tiny">
-                    Б/Ж/У {dayShare.proteinPct}/{dayShare.fatPct}/{dayShare.carbsPct}%
+                <div className="row between wrap" style={{ ['--gap' as string]: '6px' }}>
+                  <div className="muted tiny num">
+                    Б {num(day.totals.protein.value)} · Ж {num(day.totals.fat.value)} · У {num(day.totals.carbs.value)} г
                   </div>
-                )}
+                  {dayShare && (
+                    <div className="muted tiny num">
+                      Б/Ж/У {dayShare.proteinPct}/{dayShare.fatPct}/{dayShare.carbsPct}%
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
